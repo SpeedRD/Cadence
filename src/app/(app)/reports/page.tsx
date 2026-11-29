@@ -4,6 +4,7 @@ import { MonthlyTrendChart } from "@/components/reports/monthly-trend-chart";
 import { TrendChart } from "@/components/reports/trend-chart";
 import { EmptyState, Stat } from "@/components/stat";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { splitSpendingLines } from "@/lib/budget-spending";
 import { formatMoney } from "@/lib/currency";
 import { formatPeriodLong } from "@/lib/date-format";
 import { getAppContext } from "@/lib/data/context";
@@ -27,6 +28,7 @@ export default async function ReportsPage() {
   ]);
 
   const spendingLines = summary.categories.filter((line) => line.spent > 0);
+  const split = splitSpendingLines(spendingLines);
   const trendTotal = trend.reduce((total, point) => total + point.spent, 0);
 
   return (
@@ -49,11 +51,34 @@ export default async function ReportsPage() {
                 description={t.nothingSpentDescription}
               />
             ) : (
-              <CategoryBars
-                lines={spendingLines}
-                currency={summary.currency}
-                uncategorizedLabel={dictionary.common.uncategorized}
-              />
+              // Fixed and everyday, each with its own total, from the same
+              // lines (splitSpendingLines): the two totals add up to what
+              // the period spent.
+              <div className="space-y-6">
+                {(
+                  [
+                    { key: "fixed", title: t.spendingFixed, hint: t.spendingFixedHint, lines: split.fixed, total: split.fixedTotal },
+                    { key: "everyday", title: t.spendingEveryday, hint: t.spendingEverydayHint, lines: split.everyday, total: split.everydayTotal },
+                  ] as const
+                )
+                  .filter((group) => group.lines.length > 0)
+                  .map((group) => (
+                    <section key={group.key} className="space-y-3" data-spending-group={group.key}>
+                      <div className="flex items-baseline justify-between gap-3 border-b border-border/70 pb-1.5">
+                        <h3 className="text-sm font-medium">
+                          {group.title}
+                          <span className="block text-badge font-normal text-muted-foreground">{group.hint}</span>
+                        </h3>
+                        <span className="figure text-sm font-medium">{formatMoney(group.total, summary.currency)}</span>
+                      </div>
+                      <CategoryBars
+                        lines={group.lines}
+                        currency={summary.currency}
+                        uncategorizedLabel={dictionary.common.uncategorized}
+                      />
+                    </section>
+                  ))}
+              </div>
             )}
           </CardContent>
         </Card>

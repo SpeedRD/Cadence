@@ -36,7 +36,7 @@
  *   follow-through shortfall  as the period runs: planned + scheduled -
  *                             contributed - the scheduled still to post
  */
-import { addDays } from "@/lib/date";
+import { addDays, appTimeZone, civilDateInZone } from "@/lib/date";
 import { round2 } from "@/lib/money";
 import { fundingWindow, goalPeriodsLeft, type PayLanded, type PeriodInfo, type PeriodRef } from "@/lib/period";
 
@@ -172,4 +172,48 @@ export function followThroughShortfall(figures: GoalPeriodFigures): number {
  */
 export function followThroughDue(period: PeriodInfo, today: Date): boolean {
   return today.getTime() >= addDays(period.end, 1 - FOLLOW_THROUGH_ALERT_DAYS).getTime();
+}
+
+/**
+ * Whether a goal counts as reached for `period`: it reached its target
+ * (achievedAt, the moment it crossed) on or before the period's last day, in
+ * the app's time zone. A goal reached after a period ended leaves that
+ * period's plan as it was confirmed.
+ */
+export function reachedBy(achievedAt: Date | null | undefined, period: Pick<PeriodInfo, "end">): boolean {
+  if (!achievedAt) return false;
+  return civilDateInZone(achievedAt, appTimeZone()).getTime() <= period.end.getTime();
+}
+
+/**
+ * What a confirmed plan's GOAL rows still hold of their period's room (the
+ * reservation; the rows themselves stay as confirmed). A goal still being
+ * saved for holds every row in full: confirming committed the money, and it
+ * may move any day. A goal reached by the period's last day (`reached`) can
+ * take nothing more, so it holds only what was moved to it by hand in the
+ * period's funding window (`movedByHand`, display currency, per goal - the
+ * hand-logged contributions' own expenses, as goalMoneyOutsidePlan reads
+ * them), never more than was planned: that part of the plan was carried out
+ * and left the accounts; the rest stays in the room from then on. Each of
+ * the goal's rows keeps its share of what is held, in its own currency, so
+ * the per-account check and the period-wide room release the same money.
+ * A row with no goal (one whose goal was deleted) holds in full.
+ */
+export function heldGoalRows<R extends { goalId: string | null; plannedAmount: number; currency: string }>(
+  rows: readonly R[],
+  reached: (goalId: string) => boolean,
+  movedByHand: ReadonlyMap<string, number>,
+  toDisplay: (amount: number, currency: string) => number,
+): (R & { heldAmount: number })[] {
+  const plannedByGoal = new Map<string, number>();
+  for (const row of rows) {
+    if (row.goalId) plannedByGoal.set(row.goalId, (plannedByGoal.get(row.goalId) ?? 0) + toDisplay(row.plannedAmount, row.currency));
+  }
+  return rows.map((row) => {
+    if (!row.goalId || !reached(row.goalId)) return { ...row, heldAmount: row.plannedAmount };
+    const planned = plannedByGoal.get(row.goalId) ?? 0;
+    const moved = Math.max(0, movedByHand.get(row.goalId) ?? 0);
+    const share = planned > TOLERANCE ? Math.min(1, moved / planned) : 0;
+    return { ...row, heldAmount: share >= 1 ? row.plannedAmount : round2(row.plannedAmount * share) };
+  });
 }

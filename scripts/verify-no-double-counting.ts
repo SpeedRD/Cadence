@@ -28,7 +28,9 @@
  *           period that has one (projectPeriods in src/lib/data/afford.ts):
  *           a confirmed period's commitments must decompose exactly into
  *           the period's recurring commitments (whole() of
- *           src/lib/period-commitments.ts) plus its GOAL rows, with no
+ *           src/lib/period-commitments.ts) plus its GOAL rows - at what each
+ *           still holds: a goal reached by the period's end only what was
+ *           moved to it by hand in the period's funding window - with no
  *           estimate on top, and an unconfirmed period's into commitments
  *           plus estimate, with nothing leaking in from a DRAFT check-in.
  *           A recurring contribution is reserved in exactly one period -
@@ -1013,6 +1015,44 @@ async function main(): Promise<number> {
         }
       }
 
+      // A goal reached by a period's last day holds, of that period's
+      // confirmed GOAL rows, only what was moved to it by hand in the
+      // period's funding window, up to what was planned (heldGoalRows in
+      // src/lib/goal-plan.ts). The money is read here from the raw rows: the
+      // hand-logged contributions' own expenses (source MANUAL,
+      // "goal-contribution:<id>") dated in the window with no settlement row.
+      const { contributionWindow: heldWindow, heldGoalRows, reachedBy } = await import("../src/lib/goal-plan");
+      const { loadPayLanded: heldPayLanded } = await import("../src/lib/data/period-income");
+      const heldLanded = await heldPayLanded(periods, context);
+      const goalAchieved = new Map((await prisma.goal.findMany({ select: { id: true, achievedAt: true } })).map((goal) => [goal.id, goal.achievedAt]));
+      const handTwins = await prisma.transaction.findMany({
+        where: { type: "EXPENSE", source: "MANUAL", externalId: { startsWith: "goal-contribution:" }, recurringSettlement: { is: null } },
+        select: { date: true, amount: true, currency: true, externalId: true },
+      });
+      const twinGoal = new Map(
+        (
+          await prisma.goalContribution.findMany({
+            where: { id: { in: handTwins.map((twin) => (twin.externalId ?? "").slice("goal-contribution:".length)) } },
+            select: { id: true, goalId: true },
+          })
+        ).map((contribution) => [contribution.id, contribution.goalId]),
+      );
+      const heldRowsFor = (period: PeriodInfo, rows: { goalId: string | null; accountId: string | null; plannedAmount: unknown; currency: string }[]) => {
+        const window = heldWindow(period, heldLanded);
+        const movedByHand = new Map<string, number>();
+        for (const twin of handTwins) {
+          if (twin.date.getTime() < window.from.getTime() || twin.date.getTime() >= window.until.getTime()) continue;
+          const goalId = twinGoal.get((twin.externalId ?? "").slice("goal-contribution:".length));
+          if (goalId) movedByHand.set(goalId, (movedByHand.get(goalId) ?? 0) + toDisplay(num(twin.amount), twin.currency));
+        }
+        return heldGoalRows(
+          rows.map((row) => ({ ...row, plannedAmount: num(row.plannedAmount as never) })),
+          (goalId) => reachedBy(goalAchieved.get(goalId), period),
+          movedByHand,
+          toDisplay,
+        );
+      };
+
       const projectionsByChosen = new Map<string, Awaited<ReturnType<typeof projectPeriods>>>();
       for (const account of activeAccounts) {
         projectionsByChosen.set(account.id, await projectPeriods(refs, account, activeAccounts, context));
@@ -1027,13 +1067,15 @@ async function main(): Promise<number> {
         const unconfirmed = checkins.filter((checkin) => periodInfo(checkin).key === key && checkin.status !== "CONFIRMED");
         const goalRows = confirmed.flatMap((checkin) => checkin.allocations);
         const draftRows = unconfirmed.flatMap((checkin) => checkin.allocations);
-        const goalRowsTotal = round2(goalRows.reduce((sum, row) => sum + toDisplay(num(row.plannedAmount), row.currency), 0));
+        // Each confirmed row at what it still holds (a reached goal's: only what moved).
+        const heldRows = heldRowsFor(period, goalRows);
+        const goalRowsTotal = round2(heldRows.reduce((sum, row) => sum + toDisplay(row.heldAmount, row.currency), 0));
         const draftRowsTotal = round2(draftRows.reduce((sum, row) => sum + toDisplay(num(row.plannedAmount), row.currency), 0));
         const goalRowsByAccount = new Map<string, number>();
-        for (const row of goalRows) {
+        for (const row of heldRows) {
           const account = row.accountId ? activeAccounts.find((candidate) => candidate.id === row.accountId) : undefined;
           if (!account) continue;
-          goalRowsByAccount.set(account.id, (goalRowsByAccount.get(account.id) ?? 0) + convert(num(row.plannedAmount), row.currency, account.currency, rates));
+          goalRowsByAccount.set(account.id, (goalRowsByAccount.get(account.id) ?? 0) + convert(row.heldAmount, row.currency, account.currency, rates));
         }
         const scheduled = round2(scheduledTotal.get(key) ?? 0);
         const isConfirmed = confirmed.length > 0;

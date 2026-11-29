@@ -1,7 +1,8 @@
-import { Calculator, PiggyBank, Plus, Repeat, Sparkles } from "lucide-react";
+import { CalendarRange, Calculator, PiggyBank, Plus, Repeat, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { PageHeader } from "@/components/page-header";
+import { PeriodOutlookView } from "@/components/recurring/period-outlook";
 import { RecurringDialog } from "@/components/recurring/recurring-dialog";
 import { RecurringList } from "@/components/recurring/recurring-list";
 import { RecurringSuggestions } from "@/components/recurring/recurring-suggestions";
@@ -21,7 +22,7 @@ import {
   type AffordViability,
 } from "@/lib/afford-tracking";
 import { formatMoney } from "@/lib/currency";
-import { getAffordRechecks } from "@/lib/data/afford";
+import { getAffordRechecks, getPeriodOutlook } from "@/lib/data/afford";
 import { recordedPlanBreakdown, type PeriodBreakdown } from "@/lib/afford-breakdown";
 import { getAppContext } from "@/lib/data/context";
 import { listRecurringItems } from "@/lib/data/recurring";
@@ -36,9 +37,10 @@ export default async function RecurringPage() {
   const context = await getAppContext();
   const t = getDictionary(context.language).recurring;
   const common = getDictionary(context.language).common;
-  const [data, rechecks, suggestions, categories, accounts, goals] = await Promise.all([
+  const [data, rechecks, outlook, suggestions, categories, accounts, goals] = await Promise.all([
     listRecurringItems(context),
     getAffordRechecks(),
+    getPeriodOutlook(),
     findRecurringSuggestions(context),
     prisma.category.findMany({
       orderBy: { name: "asc" },
@@ -111,6 +113,23 @@ export default async function RecurringPage() {
           />
         }
       />
+
+      {/* The next pay periods as Afford projects them (src/lib/period-outlook.ts):
+          what each expects in, what is spoken for, and what is left. */}
+      {outlook.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarRange className="size-4 text-muted-foreground" />
+              {t.outlookTitle}
+            </CardTitle>
+            <CardDescription>{t.outlookDescription}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PeriodOutlookView periods={outlook} locale={context.language} />
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Patterns in the organic ledger that look like an untracked bill
           (src/lib/recurring-detection.ts), scanned on every load of this

@@ -9,10 +9,12 @@ import { PaydayCheckinDialog } from "@/components/payday/payday-checkin-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatMoney, type RateTable } from "@/lib/currency";
-import { formatPeriodLong } from "@/lib/date-format";
+import { formatPeriodLong, formatPeriodShort } from "@/lib/date-format";
 import type { PaydayCheckinDraft } from "@/lib/data/payday";
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { overAllocation, roomLines, type RoomLine } from "@/lib/flexible-room";
 import { summarizePaydayDraft } from "@/lib/payday";
+import { cn } from "@/lib/utils";
 import { dismissPaydayPromptAction } from "@/server/actions/payday";
 
 /**
@@ -40,7 +42,11 @@ export function PaydayCheckinCard({
    */
   room?: {
     income: number;
+    carryover: number;
     buffer: number;
+    commitments: number;
+    goalPlan: number;
+    cap: number;
     available: number;
     flexibleBudgeted: number;
     essential: number;
@@ -54,8 +60,12 @@ export function PaydayCheckinCard({
   if (draft.isEditingConfirmed) {
     const drafted = room ? null : summarizePaydayDraft(draft, rates);
     const figures = room ?? {
-      income: drafted!.totalIncome,
-      buffer: draft.plannedBuffer,
+      income: drafted!.room.income,
+      carryover: drafted!.room.carryover,
+      buffer: drafted!.room.buffer,
+      commitments: drafted!.room.commitments,
+      goalPlan: drafted!.room.goalPlan,
+      cap: drafted!.room.cap,
       available: drafted!.available,
       flexibleBudgeted: drafted!.flexibleTotal,
       essential: drafted!.essentialFixedTotal,
@@ -63,18 +73,61 @@ export function PaydayCheckinCard({
       cushion: drafted!.room.cushion,
     };
     const money = (amount: number) => formatMoney(amount, draft.displayCurrency);
+    // The plan's room as its own sum (roomLines): income - buffer -
+    // scheduled - goals ... = available for flexible categories.
+    const lines = roomLines(figures);
+    const lineLabel = (line: RoomLine): string => {
+      switch (line.key) {
+        case "income":
+          return t.summaryIncome;
+        case "carryover":
+          return t.summaryCarryover;
+        case "buffer":
+          return t.summaryBuffer;
+        case "scheduled":
+          return t.summaryScheduled;
+        case "goals":
+          return t.summaryGoals;
+        case "essential":
+          return t.summaryEssential;
+        case "cap":
+          return t.summaryReconciliationCap;
+      }
+    };
+    const over = overAllocation(figures.flexibleBudgeted, figures.available);
+    const adjustment = draft.carryoverAdjustment;
 
     return (
       <Card size="sm">
         <CardHeader>
           <CardTitle>{t.wizardTitle(formatPeriodLong(draft.period, locale))}</CardTitle>
-          <CardDescription>
-            {t.summaryIncome}: {money(figures.income)} · {t.summaryBuffer}: {money(figures.buffer)} ·{" "}
-            {t.summaryAvailable}: {money(figures.available)} · {t.flexibleAllocated}: {money(figures.flexibleBudgeted)}
-            {figures.unallocated > 0 ? ` · ${t.flexibleUnallocated}: ${money(figures.unallocated)}` : ""}
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          <dl className="max-w-md space-y-1 text-sm" data-checkin-sum>
+            {lines.map((line) => (
+              <div key={line.key} className="flex justify-between gap-3">
+                <dt className="min-w-0 text-muted-foreground">{lineLabel(line)}</dt>
+                <dd className="figure shrink-0 whitespace-nowrap">
+                  {line.key === "income" ? "" : line.sign < 0 ? "− " : "+ "}
+                  {money(line.amount)}
+                </dd>
+              </div>
+            ))}
+            <div className="flex justify-between gap-3 border-t border-border/70 pt-1 font-medium">
+              <dt className="min-w-0">{t.summaryAvailable}</dt>
+              <dd className={cn("figure shrink-0 whitespace-nowrap", figures.available < 0 && "text-[var(--critical)]")}>{money(figures.available)}</dd>
+            </div>
+          </dl>
+          <div className="space-y-0.5 text-sm" data-checkin-allocation>
+            <p>{t.summaryAllocated(money(figures.flexibleBudgeted), money(figures.available))}</p>
+            {over > 0 ? (
+              <p className="font-medium text-[var(--warning)]" data-over-allocated>
+                {t.summaryOverAllocated(money(over))}
+              </p>
+            ) : figures.unallocated > 0 ? (
+              <p className="text-muted-foreground">{t.summaryUnallocatedLeft(money(figures.unallocated))}</p>
+            ) : null}
+          </div>
           <p className="text-xs text-muted-foreground">
             {t.summaryCushion}: <span className="figure">{money(figures.cushion)}</span> - {t.summaryCushionHint}
           </p>
@@ -83,11 +136,14 @@ export function PaydayCheckinCard({
               {t.incomeAdjusted(formatMoney(draft.incomeAdjustment.by, draft.displayCurrency, { signDisplay: "always" }))}
             </p>
           ) : null}
-          {draft.carryoverAdjustment ? (
+          {adjustment ? (
             <p className="text-xs text-muted-foreground">
-              {t.carryoverAdjusted(
-                formatMoney(draft.carryoverAdjustment.by, draft.displayCurrency, { signDisplay: "always" }),
-                formatPeriodLong(draft.carryoverAdjustment.from, locale),
+              {t.carryoverChanged(
+                formatPeriodShort(adjustment.from, locale),
+                money(adjustment.settled),
+                money(adjustment.current),
+                money(Math.abs(adjustment.by)),
+                adjustment.by > 0,
               )}
             </p>
           ) : null}

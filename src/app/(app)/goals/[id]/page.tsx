@@ -31,6 +31,7 @@ import { formatDate, formatPeriodShort } from "@/lib/date-format";
 import { getDictionary } from "@/lib/i18n";
 import { round2 } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
+import { reachedBy } from "@/lib/goal-plan";
 
 export const metadata = { title: "Goal - Cadence" };
 
@@ -198,7 +199,7 @@ export default async function GoalDetailPage({
             </p>
           ) : null}
 
-          {summary.plan.planned !== null ? (
+          {summary.plan.planned !== null && !reachedBy(summary.plan.achievedAt, summary.plan.period) ? (
             <p className="text-xs text-muted-foreground">
               {t.planVersusContributed(
                 formatPeriodShort(summary.plan.period, context.language),

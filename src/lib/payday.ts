@@ -52,7 +52,7 @@ export function reconciliation(expected: number, reported: number): { expected: 
   return { expected: round2(expected), reported: round2(reported), difference: round2(reported - expected) };
 }
 
-/** A reached goal's confirmed draws as planGoalFunding input: held on the accounts they came from, so the goals after it share what is left. */
+/** A reached goal's confirmed draws as planGoalFunding input, at what each still holds (heldGoalRows): held on the accounts they came from, so the goals after it share what is left. */
 export function reachedGoalFunding(
   reached: readonly Pick<PaydayReachedGoalDraft, "goalId" | "plannedAmount" | "rows">[],
 ): { goalId: string; amount: number; funding: PaydayGoalFundingDraft[] }[] {
@@ -61,7 +61,7 @@ export function reachedGoalFunding(
     amount: goal.plannedAmount,
     funding: goal.rows
       .filter((row): row is typeof row & { accountId: string } => row.accountId !== null)
-      .map((row) => ({ accountId: row.accountId, plannedAmount: row.plannedAmount, held: true })),
+      .map((row) => ({ accountId: row.accountId, plannedAmount: row.heldAmount ?? row.plannedAmount, held: true })),
   }));
 }
 

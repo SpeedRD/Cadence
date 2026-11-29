@@ -12,8 +12,11 @@
  *               leaves the room as it was
  *   buffer      its protectedBuffer, whatever the buffer setting says now
  *   carryover   its includedCarryover - 0 while provisional (see below)
- *   goal plan   its GOAL rows, every one of them: a goal reached since keeps
- *               the plan it was confirmed with
+ *   goal plan   its GOAL rows, every one of them, at what each still holds
+ *               (heldGoalRows): a goal reached by the period's end holds
+ *               only what was moved to it by hand in the period's funding
+ *               window, up to what was planned; the rest of its plan is
+ *               back in the room
  *   essential   the period's Budget row for each category confirmed as
  *               essential (the allocation when the row is gone)
  *   cap         what its snapshots say the accounts with income were below
@@ -47,7 +50,7 @@
 import { roomFromProjection } from "@/lib/afford";
 import { convert } from "@/lib/currency";
 import { periodBudgetFrom } from "@/lib/budget-spending";
-import { contributionWindow } from "@/lib/goal-plan";
+import { heldGoalRows } from "@/lib/goal-plan";
 import {
   ADJUSTED_CARRYOVER_BASIS,
   carryoverAdjustmentOf,
@@ -69,9 +72,9 @@ import { periodInfo, previousPeriod, type PeriodInfo, type PeriodRef } from "@/l
 import { byItem, sumOccurrences, whole, wholeAmount, type CommitmentOccurrence } from "@/lib/period-commitments";
 import { paycheckNow } from "@/lib/period-income";
 import { prisma } from "@/lib/prisma";
-import { MANUAL_CONTRIBUTION_EXTERNAL_ID_PREFIX, manualContributionIdFromTransaction } from "@/lib/transactions";
 
 import { loadBudgetSpent } from "@/lib/data/budget-spending";
+import { loadGoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadPayLanded } from "@/lib/data/pay-landed";
 import { loadCommitments } from "@/lib/data/period-commitments";
 import { loadPayNow } from "@/lib/data/period-income";
@@ -371,29 +374,10 @@ export async function loadConfirmedRooms(
   ]);
   const toDisplay = (amount: number, currency: string) => convert(amount, currency, context.displayCurrency, context.rates);
 
-  // Hand-logged contributions' own expenses dated in a confirmed period's
-  // funding window that no settlement row pairs with an occurrence (S8).
-  const windows = confirmed.map((info) => ({ key: info.key, ...contributionWindow(info, payLanded) }));
-  const twins = windows.length === 0
-    ? []
-    : await prisma.transaction.findMany({
-        where: {
-          type: "EXPENSE",
-          source: "MANUAL",
-          externalId: { startsWith: MANUAL_CONTRIBUTION_EXTERNAL_ID_PREFIX },
-          recurringSettlement: { is: null },
-          OR: windows.map((window) => ({ date: { gte: window.from, lt: window.until } })),
-        },
-        select: { id: true, date: true, amount: true, currency: true, source: true, externalId: true },
-      });
-  const goalOfContribution = new Map(
-    (
-      await prisma.goalContribution.findMany({
-        where: { id: { in: twins.map((twin) => manualContributionIdFromTransaction(twin) as string) } },
-        select: { id: true, goalId: true },
-      })
-    ).map((contribution) => [contribution.id, contribution.goalId]),
-  );
+  // What each confirmed period's GOAL rows still hold (a goal reached since
+  // holds only what it was given), and the goal money moved by hand in its
+  // funding window, for the goal money outside the plan (S8).
+  const holds = await loadGoalPlanHolds(confirmed, commitments, context, { payLanded });
 
   for (const checkin of checkins) {
     const period = periodInfo(checkin);
@@ -411,11 +395,21 @@ export async function loadConfirmedRooms(
         ),
       );
 
-    // Every GOAL row, one goal at a time (a deleted goal's rows stay counted).
+    // Every GOAL row, one goal at a time (a deleted goal's rows stay counted),
+    // at what it still holds: in full, unless its goal was reached by the
+    // period's end (heldGoalRows).
+    const hold = holds.get(period.key)!;
     const goalTotals = new Map<string, number>();
-    for (const row of checkin.allocations.filter((allocation) => allocation.type === "GOAL")) {
+    for (const row of heldGoalRows(
+      checkin.allocations
+        .filter((allocation) => allocation.type === "GOAL")
+        .map((allocation) => ({ id: allocation.id, goalId: allocation.goalId, plannedAmount: num(allocation.plannedAmount), currency: allocation.currency })),
+      hold.reached,
+      hold.movedByHand,
+      toDisplay,
+    )) {
       const key = row.goalId ?? `row:${row.id}`;
-      goalTotals.set(key, (goalTotals.get(key) ?? 0) + toDisplay(num(row.plannedAmount), row.currency));
+      goalTotals.set(key, (goalTotals.get(key) ?? 0) + toDisplay(row.heldAmount, row.currency));
     }
     const goalPlan = round2([...goalTotals.values()].reduce((sum, value) => sum + round2(value), 0));
 
@@ -469,15 +463,8 @@ export async function loadConfirmedRooms(
 
     // Goal money that left outside the plan: settled occurrences' charges
     // are commitments already, and a goal's GOAL rows hold what it planned.
-    const paired = new Set(occurrences.flatMap((occurrence) => (occurrence.settledBy ? [occurrence.settledBy.transactionId] : [])));
-    const window = windows.find((entry) => entry.key === period.key)!;
     const goalMoneyOutside = goalMoneyOutsidePlan(
-      twins
-        .filter((twin) => !paired.has(twin.id) && twin.date.getTime() >= window.from.getTime() && twin.date.getTime() < window.until.getTime())
-        .map((twin) => {
-          const contributionId = manualContributionIdFromTransaction(twin) as string;
-          return { goalKey: goalOfContribution.get(contributionId) ?? `row:${twin.id}`, amount: toDisplay(num(twin.amount), twin.currency) };
-        }),
+      [...hold.movedByHand].map(([goalKey, amount]) => ({ goalKey, amount })),
       goalTotals,
     );
 

@@ -288,6 +288,21 @@ export const en = {
     wontPostNotCounted: (reason: string) => `won't post: ${reason}`,
     plusOutsideBudget: (amount: string) =>
       `plus ${amount} on payments and savings, which the budget does not cover`,
+    // The hero's one headline and its three-line sum (src/lib/period-headline.ts).
+    heroLeftWords: "left for this period",
+    heroOverWords: "over this period's plan",
+    heroPerDay: (perDay: string, days: number) => `${perDay} a day for ${days} day${days === 1 ? "" : "s"}`,
+    heroDaysLeft: (days: number) => `${days} day${days === 1 ? "" : "s"} left`,
+    heroPeriodClosed: "this period has ended",
+    heroBudgeted: "Budgeted",
+    heroSpent: "Spent",
+    heroLeft: "Left",
+    heroOver: "Over",
+    heroSpentSoFar: (amount: string) => `${amount} spent so far this period.`,
+    heroOutsideBudget: (amount: string) => `Also ${amount} went to payments and savings, outside the budget.`,
+    moneyInAccounts: "Money in your accounts",
+    moneyInAccountsHint: (count: number) => `across ${count} account${count === 1 ? "" : "s"} today · tap for each`,
+    moneyInAccountsHintDesktop: (count: number) => `across ${count} account${count === 1 ? "" : "s"} today · show each`,
     allGoals: "All goals",
     noGoalsTitle: "No goals yet",
     noGoalsDescription:
@@ -795,6 +810,7 @@ export const en = {
     startingBalanceNote: "Starting balance correction",
   },
   budgets: {
+    overBy: (amount: string) => `${amount} over`,
     title: "Budgets",
     description:
       "Set per pay period. The overall budget drives safe to spend; category budgets track where it goes.",
@@ -835,6 +851,37 @@ export const en = {
     copiedForward: (n: number) => `Copied ${n} budget${n === 1 ? "" : "s"} forward`,
   },
   recurring: {
+    // "Next pay periods" outlook (src/lib/period-outlook.ts).
+    outlookTitle: "Next pay periods",
+    outlookDescription:
+      "What each pay period expects in, what is already spoken for, and what is left to spend, across all your accounts - the same figures Afford judges a purchase against.",
+    outlookCurrent: "Current",
+    outlookConfirmed: "Checked in",
+    outlookIncome: "Income expected",
+    outlookIncomeConfirmed: "confirmed at check-in",
+    outlookIncomeAverage: (periods: number) =>
+      periods === 0 ? "no income in past pay periods" : `average of the last ${periods} pay period${periods === 1 ? "" : "s"}`,
+    outlookCarryover: "Carryover from the last period",
+    outlookPayments: (count: number) => `Payments (${count})`,
+    outlookAffordPlans: (count: number) => `Afford plans (${count})`,
+    outlookContributions: (count: number) => `Recurring contributions (${count})`,
+    outlookGoals: (count: number) => `Goal funding (${count})`,
+    outlookGoalsEstimated: "estimated at the goals' current pace",
+    outlookGoalsConfirmed: "as planned at check-in",
+    outlookGoalItem: (goal: string | null) => goal ?? "A deleted goal",
+    outlookEstimated: "estimate",
+    outlookEssential: "Essential fixed spending",
+    outlookBuffer: "Protected buffer",
+    outlookCap: "Below zero before the pay",
+    outlookLeft: "Left to spend",
+    outlookSpare: (amount: string) => `${amount} to spare`,
+    outlookShort: (amount: string) => `Short by ${amount}`,
+    outlookShow: "Show the items",
+    outlookHide: "Hide the items",
+    outlookNoItems: "None this period.",
+    outlookByAccount: "By account, above each one's buffer",
+    outlookAccountLeft: (amount: string) => `${amount} left`,
+    outlookAccountShort: (amount: string) => `short by ${amount}`,
     title: "Recurring",
     description:
       "Everything that leaves on a schedule, posted to your accounts automatically when it comes due. The payday check-in sets these items aside before the budget it proposes. Safe to spend is that budget minus what you have spent: upcoming items are not subtracted from it, so a budget set by hand should leave room for them.",
@@ -1334,6 +1381,10 @@ export const en = {
     title: "Reports",
     description: (code: string) => `Everything in ${code}, converted at current rates.`,
     spendingByCategory: "Spending by category",
+    spendingFixed: "Fixed (payments and plans)",
+    spendingFixedHint: "recurring payments, Afford plans and goal contributions",
+    spendingEveryday: "Everyday",
+    spendingEverydayHint: "what the budget covers",
     nothingSpentTitle: "Nothing spent this period",
     nothingSpentDescription: "Categorised spending shows up here as soon as you log it.",
     lastNPeriods: (n: number) => `Last ${n} pay periods`,
@@ -1740,6 +1791,9 @@ export const en = {
       "Nothing will be charged for them until the reason is fixed on the Recurring page, so this plan leaves them out.",
     goalReachedKept: (amount: string) =>
       `Reached since this plan was confirmed - its ${amount} stays in the plan.`,
+    /** A goal reached before all of its planned money moved: only what went in stays held. */
+    goalReachedReleased: (kept: string, planned: string, released: string) =>
+      `Reached since this plan was confirmed. ${kept} of the ${planned} planned went in and stays in the plan; the other ${released} is back in what's available.`,
     archivedAccountNote: "archived, kept for the record",
     overdueBadge: "Overdue",
     chargesThisPeriod: (count: number, each: string) => `${count} charges of ${each}`,
@@ -1793,6 +1847,14 @@ export const en = {
     summaryCarryoverProvisional: (amount: string) => `${amount} provisional - counted once last period ends`,
     carryoverAdjusted: (by: string, period: string) =>
       `Carryover adjusted by ${by} since it settled: what ${period} left changed after it ended, for example spending dated in it that was recorded later.`,
+    /** The carryover line in plain words: what it was, what it is, and why. */
+    carryoverChanged: (period: string, settled: string, current: string, change: string, up: boolean) =>
+      `The carryover from ${period} is now ${current} (it was ${settled}, ${up ? "up" : "down"} ${change}): something dated in ${period} was recorded after that period ended.`,
+    summaryScheduled: "Payments and recurring contributions",
+    summaryAllocated: (allocated: string, available: string) => `${allocated} of ${available} allocated to flexible categories`,
+    summaryUnallocatedLeft: (amount: string) => `${amount} not in any budget yet`,
+    flexibleOverAllocated: "Over-allocated by",
+    summaryOverAllocated: (amount: string) => `Over-allocated by ${amount}`,
     incomeAdjusted: (by: string) =>
       `Income adjusted by ${by} since you confirmed: a deposit this plan counts as pay changed - part of it set aside for a payment or that amount changed, or it was edited, marked one-off or deleted.`,
     summaryCushion: "Already in your accounts",

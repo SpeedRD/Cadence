@@ -21,7 +21,7 @@ import { formatMoney } from "@/lib/currency";
 import { formatPeriodLong, formatPeriodShort } from "@/lib/date-format";
 import { round2 } from "@/lib/money";
 import { loadConfirmedRooms } from "@/lib/data/flexible-room";
-import { CATEGORY_BUDGETS_SECTION_ID, recommendationFor } from "@/lib/flexible-room";
+import { CATEGORY_BUDGETS_SECTION_ID, overAllocation, recommendationFor } from "@/lib/flexible-room";
 import { getAppContext } from "@/lib/data/context";
 import { getPaydayCheckinDraft, planPeriodRef } from "@/lib/data/payday";
 import { getPeriodSummary } from "@/lib/data/period-summary";
@@ -41,6 +41,11 @@ export const metadata = { title: "Budgets - Cadence" };
 /** How much of a category's budget is spent, as a whole percentage. */
 function usedPercent(spent: number, budget: number) {
   return Math.round((spent / Math.max(budget, 0.01)) * 100);
+}
+
+/** Up to 100%, the percentage spent; past it, how far over the budget the spending is, in money ("DOP 120.00 over"). */
+function usedLabel(spent: number, budget: number, currency: string, over: (amount: string) => string): string {
+  return spent > budget + 0.005 ? over(formatMoney(round2(spent - budget), currency)) : `${usedPercent(spent, budget)}%`;
 }
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -305,10 +310,18 @@ export default async function BudgetsPage({
                   label={paydayLabels.flexibleAllocated}
                   value={formatMoney(room.flexibleBudgeted, summary.currency)}
                 />
-                <Stat
-                  label={paydayLabels.flexibleUnallocated}
-                  value={formatMoney(room.unallocated, summary.currency)}
-                />
+                {overAllocation(room.flexibleBudgeted, room.available) > 0 ? (
+                  <Stat
+                    label={paydayLabels.flexibleOverAllocated}
+                    value={formatMoney(overAllocation(room.flexibleBudgeted, room.available), summary.currency)}
+                    valueClassName="text-[var(--warning)]"
+                  />
+                ) : (
+                  <Stat
+                    label={paydayLabels.flexibleUnallocated}
+                    value={formatMoney(room.unallocated, summary.currency)}
+                  />
+                )}
               </>
             ) : null}
           </div>
@@ -350,7 +363,7 @@ export default async function BudgetsPage({
                           <div className="space-y-1">
                             <Meter value={spent} max={budgetDisplay} />
                             <p className="text-hint text-muted-foreground tnum">
-                              {usedPercent(spent, budgetDisplay)}%
+                              {usedLabel(spent, budgetDisplay, summary.currency, t.overBy)}
                             </p>
                           </div>
                         ) : (
@@ -418,7 +431,7 @@ export default async function BudgetsPage({
                     <div className="flex items-center gap-3">
                       <Meter value={spent} max={budgetDisplay} />
                       <span className="shrink-0 text-hint text-muted-foreground tnum">
-                        {usedPercent(spent, budgetDisplay)}%
+                        {usedLabel(spent, budgetDisplay, summary.currency, t.overBy)}
                       </span>
                     </div>
                   ) : (

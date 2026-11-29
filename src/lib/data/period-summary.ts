@@ -14,6 +14,7 @@ import type { RecurringSkipReason } from "@/lib/recurring";
 import {
   budgetSpentFrom,
   inUnbudgetedCategory,
+  isBudgetSpending,
   isContributionTwin,
   ownCost,
   periodBudgetFrom,
@@ -39,6 +40,14 @@ export interface SpendingLine {
    * charges stay in - the "total" view Reports shows.
    */
   spent: number;
+  /**
+   * The part of `spent` the budget leaves out (isBudgetSpending false): the
+   * period's recurring payments and Afford plans posted or paid, and goal
+   * contributions' own expenses - what Reports shows as fixed. The rest of
+   * `spent` is everyday spending. Absent on the monthly view's lines, which
+   * are not split.
+   */
+  fixedSpent?: number;
 }
 
 /** A period's line for one category: the total view beside budget spending and the budget. */
@@ -243,6 +252,8 @@ export async function getPeriodSummary(
   // quietly inflate that category, so it is left out of the lines (it stays
   // in totalSpent, what left the accounts).
   const spentByCategory = new Map<string | null, number>();
+  // The same lines' fixed part: the rows the budget leaves out.
+  const fixedByCategory = new Map<string | null, number>();
   let totalSpent = 0;
   for (const row of rows) {
     const amount = toDisplay(ownCost(row), row.currency);
@@ -250,6 +261,7 @@ export async function getPeriodSummary(
     if (isContributionTwin(row) && !inUnbudgetedCategory(row, categoryById)) continue;
     const key = spendingLineKey(row, categoryById);
     spentByCategory.set(key, (spentByCategory.get(key) ?? 0) + amount);
+    if (!isBudgetSpending(row)) fixedByCategory.set(key, (fixedByCategory.get(key) ?? 0) + amount);
   }
 
   const income = incomeByPeriod.get(period.key)?.total ?? 0;
@@ -280,6 +292,7 @@ export async function getPeriodSummary(
       name: category.name,
       color: category.color,
       spent: round2(spentByCategory.get(category.id) ?? 0),
+      fixedSpent: round2(fixedByCategory.get(category.id) ?? 0),
       budgetSpent: budget.byCategory.get(category.id)?.spent ?? 0,
       budget: budgetByCategory.get(category.id) ?? null,
     }));
@@ -291,6 +304,7 @@ export async function getPeriodSummary(
       name: "Uncategorized",
       color: "#7a8590",
       spent: round2(uncategorized),
+      fixedSpent: round2(fixedByCategory.get(null) ?? 0),
       budgetSpent: budget.byCategory.get(null)?.spent ?? 0,
       budget: null,
     });

@@ -1,7 +1,7 @@
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 
 import { Meter, meterStatus } from "@/components/meter";
-import { Money } from "@/components/money";
 import { PeriodRail } from "@/components/period-rail";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,6 +10,8 @@ import { formatDayMonth, formatPeriodLong, formatPeriodShort } from "@/lib/date-
 import type { Dictionary, Locale } from "@/lib/i18n";
 import { categoryBudgetsHref } from "@/lib/flexible-room";
 import { periodKey } from "@/lib/period";
+import { periodHeadline } from "@/lib/period-headline";
+import { cn } from "@/lib/utils";
 
 import type { PeriodSummary } from "@/lib/data/period-summary";
 
@@ -17,11 +19,18 @@ export function PeriodHero({
   summary,
   elapsed,
   recommended = null,
+  accounts,
   locale,
   t,
 }: {
   summary: PeriodSummary;
   elapsed: number;
+  /**
+   * The money in the accounts today, from the balances the Accounts page
+   * shows (getAccountBalances, balancesTotal): the total in summary.currency
+   * and each active account in its own currency.
+   */
+  accounts: { total: number; list: { id: string; name: string; currency: string; balance: number }[] };
   /**
    * This period's flexible room from its confirmed payday check-in (K4,
    * src/lib/data/flexible-room.ts), in summary.currency: `available` may be
@@ -35,7 +44,7 @@ export function PeriodHero({
   t: Dictionary["dashboard"];
 }) {
   const { period, currency } = summary;
-  const used = summary.periodBudget > 0 ? summary.spent / summary.periodBudget : 0;
+  const headline = periodHeadline(summary);
   const suggestedBudget = recommended?.available ?? null;
   const carriesSuggestion = suggestedBudget !== null && suggestedBudget > 0;
   // `suggested` is read by src/app/(app)/budgets/page.tsx to pre-fill (never
@@ -76,28 +85,58 @@ export function PeriodHero({
           </div>
 
           {summary.hasBudget ? (
-            <div className="space-y-2">
-              <p className="eyebrow">{t.safeToSpendPerDay}</p>
-              <p className="figure figure-xl text-5xl leading-none font-medium">
-                {formatMoney(summary.safeToSpendPerDay, currency)}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {summary.safeToSpend >= 0 ? (
-                  <>
-                    <Money amount={summary.safeToSpend} currency={currency} />{" "}
-                    {t.leftForRest}
-                  </>
-                ) : (
-                  <>
-                    <Money
-                      amount={Math.abs(summary.safeToSpend)}
-                      currency={currency}
-                      className="text-[var(--critical)]"
-                    />{" "}
-                    {t.overThePlan}
-                  </>
-                )}
-              </p>
+            <div className="space-y-3" data-hero-headline={headline.over ? "over" : "left"}>
+              {/* One headline in words (src/lib/period-headline.ts), then the
+                  three-line sum it comes from. */}
+              <div className="space-y-1.5">
+                <p
+                  className={cn(
+                    "figure figure-xl text-5xl leading-none font-medium",
+                    headline.over && "text-[var(--critical)]",
+                  )}
+                >
+                  {formatMoney(headline.amount, currency)}
+                </p>
+                <p className="text-base font-medium">
+                  {headline.over ? t.heroOverWords : t.heroLeftWords}
+                  <span className="font-normal text-muted-foreground">
+                    {" - "}
+                    {headline.daysRemaining === 0
+                      ? t.heroPeriodClosed
+                      : headline.perDay !== null
+                        ? t.heroPerDay(formatMoney(headline.perDay, currency), headline.daysRemaining)
+                        : t.heroDaysLeft(headline.daysRemaining)}
+                  </span>
+                </p>
+              </div>
+              <dl className="max-w-sm space-y-1 text-sm" data-hero-sum>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">{t.heroBudgeted}</dt>
+                  <dd className="figure">{formatMoney(headline.budgeted, currency)}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">{t.heroSpent}</dt>
+                  <dd className="figure whitespace-nowrap">− {formatMoney(headline.spent, currency)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 border-t border-border/70 pt-1 font-medium">
+                  <dt>{headline.over ? t.heroOver : t.heroLeft}</dt>
+                  <dd className={cn("figure", headline.over ? "text-[var(--critical)]" : "text-[var(--good)]")}>
+                    {formatMoney(headline.amount, currency)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="max-w-sm">
+                <Meter
+                  value={summary.spent}
+                  max={summary.periodBudget}
+                  status={summary.periodBudget > 0 ? meterStatus(summary.spent, summary.periodBudget) : "neutral"}
+                />
+              </div>
+              {headline.outsideBudget > 0 ? (
+                <p className="text-hint text-muted-foreground">
+                  {t.heroOutsideBudget(formatMoney(headline.outsideBudget, currency))}
+                </p>
+              ) : null}
               {/* The budgets leave part of the plan's room in no budget (D24):
                   said here, with the way to budget it, rather than hidden
                   because some category has a budget. */}
@@ -130,6 +169,9 @@ export function PeriodHero({
               <p className="text-sm text-muted-foreground">
                 {t.setBudgetPrompt}
               </p>
+              {summary.spent > 0 ? (
+                <p className="text-sm">{t.heroSpentSoFar(formatMoney(summary.spent, currency))}</p>
+              ) : null}
               {suggestedBudget !== null ? (
                 <p
                   className={
@@ -151,38 +193,31 @@ export function PeriodHero({
         </div>
 
         <div className="grid gap-5 border-t border-border/70 pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
-          <div className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="eyebrow">{t.spent}</p>
-              <p className="text-xs text-muted-foreground tnum">
-                {summary.periodBudget > 0
-                  ? t.percentOfBudget(Math.round(used * 100))
-                  : t.noBudget}
-              </p>
-            </div>
-            <p className="figure figure-lg text-2xl">
-              {formatMoney(summary.spent, currency)}
-            </p>
-            {summary.totalSpent > summary.spent ? (
-              <p className="text-hint text-muted-foreground">
-                {t.plusOutsideBudget(
-                  formatMoney(summary.totalSpent - summary.spent, currency),
-                )}
-              </p>
-            ) : null}
-            <Meter
-              value={summary.spent}
-              max={summary.periodBudget}
-              status={
-                summary.periodBudget > 0
-                  ? meterStatus(summary.spent, summary.periodBudget)
-                  : "neutral"
-              }
-            />
-            <p className="text-xs text-muted-foreground">
-              {t.ofBudgeted(formatMoney(summary.periodBudget, currency))}
-            </p>
-          </div>
+          {/* What the accounts hold today, from the balances the Accounts
+              page shows; each account on tap. */}
+          <details className="group space-y-2" data-money-in-accounts>
+            <summary className="flex cursor-pointer list-none flex-col gap-1 rounded-sm max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center justify-between gap-2">
+                <span className="eyebrow">{t.moneyInAccounts}</span>
+                <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+              </span>
+              <span className="figure figure-lg text-2xl">{formatMoney(accounts.total, currency)}</span>
+              <span className="text-hint text-muted-foreground">
+                <span className="sm:hidden">{t.moneyInAccountsHint(accounts.list.length)}</span>
+                <span className="max-sm:hidden">{t.moneyInAccountsHintDesktop(accounts.list.length)}</span>
+              </span>
+            </summary>
+            <ul className="space-y-1 border-l-2 border-border/70 pl-3">
+              {accounts.list.map((account) => (
+                <li key={account.id} className="flex items-baseline justify-between gap-3 text-hint">
+                  <span className="min-w-0 truncate text-muted-foreground">{account.name}</span>
+                  <span className={cn("figure shrink-0", account.balance < 0 && "text-[var(--critical)]")}>
+                    {formatMoney(account.balance, account.currency)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
 
           <dl className="grid grid-cols-2 gap-4 lg:grid-cols-1">
             <div className="space-y-1">

@@ -13,6 +13,7 @@ import {
   goalRoadmapAmount,
   contributionWindow,
   pacePeriodFor,
+  reachedBy,
   type GoalPeriodFigures,
 } from "@/lib/goal-plan";
 import { savedFromContributions } from "@/lib/goals";
@@ -35,6 +36,7 @@ import {
   type CommitmentOccurrence,
 } from "@/lib/period-commitments";
 import { prisma } from "@/lib/prisma";
+import { MANUAL_CONTRIBUTION_EXTERNAL_ID_PREFIX, manualContributionIdFromTransaction } from "@/lib/transactions";
 
 import { loadCommitments } from "@/lib/data/period-commitments";
 import { loadPayLanded } from "@/lib/data/pay-landed";
@@ -300,4 +302,74 @@ export async function goalPeriodPlans(
   context: Pick<AppContext, "today" | "rates" | "displayCurrency">,
 ): Promise<GoalPeriodPlan[]> {
   return (await loadGoalPeriodPlans([period], context)).get(period.key) ?? [];
+}
+
+/** What a period's confirmed GOAL rows still hold (heldGoalRows), with what goal money moved by hand in its funding window. */
+export interface GoalPlanHolds {
+  /** Per goal (or `row:<transaction id>` when the contribution is gone), the hand-logged contributions' own expenses no commitment counts, display currency. */
+  movedByHand: Map<string, number>;
+  /** Whether the goal had reached its target by the period's last day (reachedBy). */
+  reached: (goalId: string) => boolean;
+}
+
+/**
+ * For each period, the goal money moved by hand in its funding window and
+ * which goals were reached by its end - what heldGoalRows needs to say what
+ * a confirmed plan's GOAL rows still hold. The money is the hand-logged
+ * contributions' own expenses (source MANUAL, "goal-contribution:" external
+ * id) dated in the window that no settlement pairs with an automatic
+ * occurrence: one that does is that occurrence, a commitment already
+ * (`commitments`, loadCommitments over the same periods). The room's goal
+ * money outside the plan (S8) reads the same figures.
+ */
+export async function loadGoalPlanHolds(
+  periods: readonly PeriodInfo[],
+  commitments: Map<string, CommitmentOccurrence[]>,
+  context: Pick<AppContext, "today" | "rates" | "displayCurrency">,
+  options: { payLanded?: PayLanded } = {},
+): Promise<Map<string, GoalPlanHolds>> {
+  const result = new Map<string, GoalPlanHolds>();
+  if (periods.length === 0) return result;
+  const payLanded = options.payLanded ?? (await loadPayLanded(periods, context));
+  const windows = periods.map((period) => ({ period, ...contributionWindow(period, payLanded) }));
+  const [twins, goals] = await Promise.all([
+    prisma.transaction.findMany({
+      where: {
+        type: "EXPENSE",
+        source: "MANUAL",
+        externalId: { startsWith: MANUAL_CONTRIBUTION_EXTERNAL_ID_PREFIX },
+        recurringSettlement: { is: null },
+        OR: windows.map((window) => ({ date: { gte: window.from, lt: window.until } })),
+      },
+      select: { id: true, date: true, amount: true, currency: true, source: true, externalId: true },
+    }),
+    prisma.goal.findMany({ select: { id: true, achievedAt: true } }),
+  ]);
+  const goalOfContribution = new Map(
+    (
+      await prisma.goalContribution.findMany({
+        where: { id: { in: twins.map((twin) => manualContributionIdFromTransaction(twin) as string) } },
+        select: { id: true, goalId: true },
+      })
+    ).map((contribution) => [contribution.id, contribution.goalId]),
+  );
+  const achievedAt = new Map(goals.map((goal) => [goal.id, goal.achievedAt]));
+  for (const { period, from, until } of windows) {
+    const paired = new Set(
+      whole(commitments.get(period.key) ?? []).flatMap((occurrence) =>
+        occurrence.settledBy ? [occurrence.settledBy.transactionId] : [],
+      ),
+    );
+    const movedByHand = new Map<string, number>();
+    for (const twin of twins) {
+      if (paired.has(twin.id) || twin.date.getTime() < from.getTime() || twin.date.getTime() >= until.getTime()) continue;
+      const goalKey = goalOfContribution.get(manualContributionIdFromTransaction(twin) as string) ?? `row:${twin.id}`;
+      movedByHand.set(
+        goalKey,
+        (movedByHand.get(goalKey) ?? 0) + convert(num(twin.amount), twin.currency, context.displayCurrency, context.rates),
+      );
+    }
+    result.set(period.key, { movedByHand, reached: (goalId) => reachedBy(achievedAt.get(goalId), period) });
+  }
+  return result;
 }

@@ -40,6 +40,7 @@ import {
 import {
   followThroughDue,
   followThroughShortfall,
+  heldGoalRows,
   planningShortfall,
   roomShortfall,
 } from "@/lib/goal-plan";
@@ -70,7 +71,7 @@ import type { z } from "zod";
 import { getAccountBalances, ledgerAt } from "@/lib/data/accounts";
 import { loadPayLanded } from "@/lib/data/pay-landed";
 import { ledgerDepositsTotal, ledgerDepositsVersion, loadLedgerDeposits, type LedgerDeposit } from "@/lib/data/period-income";
-import { goalPeriodPlans, loadGoalPeriodPlans, type GoalPeriodPlan } from "@/lib/data/goal-plan";
+import { goalPeriodPlans, loadGoalPeriodPlans, loadGoalPlanHolds, type GoalPeriodPlan, type GoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadBudgetSpent } from "@/lib/data/budget-spending";
 import { loadHistoryBounds } from "@/lib/data/history-window";
 import {
@@ -207,17 +208,23 @@ export interface PaydayWontPostDraft {
 }
 
 /**
- * A goal reached since the plan period's check-in was confirmed: its
- * confirmed draws stay in the plan (the money was committed, and most likely
- * moved, this period), read-only.
+ * A goal reached since the plan period's check-in was confirmed, read-only.
+ * Its confirmed rows are kept as they were, and the plan holds what they
+ * still hold (heldGoalRows): what was moved to the goal by hand this period,
+ * up to what was planned. The rest is back in the room.
  */
 export interface PaydayReachedGoalDraft {
   goalId: string;
   name: string;
-  /** Its confirmed GOAL rows summed into the display currency. */
+  /** What its confirmed GOAL rows still hold, summed into the display currency: the plan's figure for it. */
   plannedAmount: number;
-  /** The rows themselves, in each account's currency - confirming again writes them back unchanged. */
-  rows: { accountId: string | null; plannedAmount: number; recommendedAmount: number; currency: string }[];
+  /** Its confirmed GOAL rows as confirmed, summed into the display currency. */
+  confirmedAmount: number;
+  /**
+   * The rows themselves, in each account's currency - confirming again writes
+   * them back unchanged; `heldAmount` is what each still holds.
+   */
+  rows: { accountId: string | null; plannedAmount: number; recommendedAmount: number; currency: string; heldAmount: number }[];
 }
 
 /**
@@ -800,6 +807,17 @@ export function committedDrafts(
   };
 }
 
+/** What the plan period's confirmed GOAL rows still hold (loadGoalPlanHolds), read only when it has some. */
+async function planGoalHolds(
+  plan: PeriodInfo,
+  commitments: CommitmentOccurrence[],
+  hasGoalRows: boolean,
+  context: Pick<AppContext, "today" | "displayCurrency" | "rates">,
+): Promise<GoalPlanHolds | undefined> {
+  if (!hasGoalRows) return undefined;
+  return (await loadGoalPlanHolds([plan], new Map([[plan.key, commitments]]), context)).get(plan.key);
+}
+
 /** A confirmed check-in's GOAL allocation, as getPaydayCheckinDraft reads it back. */
 interface ConfirmedGoalAllocation {
   accountId: string | null;
@@ -818,27 +836,34 @@ function reachedGoalDrafts(
   confirmed: ReadonlyMap<string, ConfirmedGoalAllocation[]>,
   goals: readonly { id: string; name: string }[],
   open: ReadonlySet<string>,
+  hold: GoalPlanHolds | undefined,
   context: Pick<AppContext, "displayCurrency" | "rates">,
 ): PaydayReachedGoalDraft[] {
   const nameById = new Map(goals.map((goal) => [goal.id, goal.name]));
+  const toDisplay = (amount: number, currency: string) => convert(amount, currency, context.displayCurrency, context.rates);
   return [...confirmed.entries()]
     .filter(([goalId]) => nameById.has(goalId) && !open.has(goalId))
-    .map(([goalId, rows]) => ({
-      goalId,
-      name: nameById.get(goalId)!,
-      plannedAmount: round2(
-        rows.reduce(
-          (sum, row) => sum + convert(num(row.plannedAmount as never), row.currency, context.displayCurrency, context.rates),
-          0,
-        ),
-      ),
-      rows: rows.map((row) => ({
-        accountId: row.accountId,
-        plannedAmount: num(row.plannedAmount as never),
-        recommendedAmount: num(row.recommendedAmount as never),
-        currency: row.currency,
-      })),
-    }));
+    .map(([goalId, stored]) => {
+      const rows = heldGoalRows(
+        stored.map((row) => ({
+          goalId,
+          accountId: row.accountId,
+          plannedAmount: num(row.plannedAmount as never),
+          recommendedAmount: num(row.recommendedAmount as never),
+          currency: row.currency,
+        })),
+        hold?.reached ?? (() => false),
+        hold?.movedByHand ?? new Map(),
+        toDisplay,
+      ).map(({ goalId: _goalId, ...row }) => row);
+      return {
+        goalId,
+        name: nameById.get(goalId)!,
+        plannedAmount: round2(rows.reduce((sum, row) => sum + toDisplay(row.heldAmount, row.currency), 0)),
+        confirmedAmount: round2(rows.reduce((sum, row) => sum + toDisplay(row.plannedAmount, row.currency), 0)),
+        rows,
+      };
+    });
 }
 
 /**
@@ -1105,6 +1130,7 @@ export async function getPaydayCheckinDraft(
     existingGoalAllocations,
     allGoals,
     new Set(roadmapGoals.map((entry) => entry.goal.id)),
+    await planGoalHolds(plan, planSummary.commitments, existingGoalAllocations.size > 0, context),
     context,
   );
   // Which accounts each goal's roadmap amount is recommended to come from,
@@ -1583,6 +1609,7 @@ export async function confirmPaydayCheckin(
     confirmedGoalAllocations,
     allGoals,
     new Set(allGoals.filter((goal) => !goal.achievedAt && goal.remaining > 0).map((goal) => goal.id)),
+    await planGoalHolds(plan, planSummary.commitments, confirmedGoalAllocations.size > 0, context),
     context,
   );
   const fundingPlanByGoal = new Map(
@@ -1625,15 +1652,17 @@ export async function confirmPaydayCheckin(
       }))
       .filter((row) => row.recommendedAmount > 0 || row.plannedAmount > 0);
   });
-  for (const goal of reachedGoals) {
-    for (const row of goal.rows) goalRows.push({ goalId: goal.goalId, ...row });
-  }
+  // The plan's goal total: what every row holds - a reached goal's rows
+  // (written back below as confirmed) only what they still hold.
   const goalPlanTotal = round2(
-    goalRows.reduce(
-      (sum, row) => sum + convert(row.plannedAmount, row.currency, context.displayCurrency, context.rates),
+    [...goalRows.map((row) => ({ amount: row.plannedAmount, currency: row.currency })), ...reachedGoals.flatMap((goal) => goal.rows.map((row) => ({ amount: row.heldAmount, currency: row.currency })))].reduce(
+      (sum, row) => sum + convert(row.amount, row.currency, context.displayCurrency, context.rates),
       0,
     ),
   );
+  for (const goal of reachedGoals) {
+    for (const { heldAmount: _held, ...row } of goal.rows) goalRows.push({ goalId: goal.goalId, ...row });
+  }
 
   // The wizard only ever offers "all of it" or "none of it", so anything else -
   // most realistically a draft left open while the previous period kept moving -

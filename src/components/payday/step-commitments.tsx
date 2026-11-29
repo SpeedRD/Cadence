@@ -561,7 +561,13 @@ export function StepCommitments({
                 </p>
               </div>
               <p className="text-xs text-[var(--good)]">
-                {t.goalReachedKept(formatMoney(goal.plannedAmount, displayCurrency))}
+                {goal.confirmedAmount - goal.plannedAmount > 0.005
+                  ? t.goalReachedReleased(
+                      formatMoney(goal.plannedAmount, displayCurrency),
+                      formatMoney(goal.confirmedAmount, displayCurrency),
+                      formatMoney(round2(goal.confirmedAmount - goal.plannedAmount), displayCurrency),
+                    )
+                  : t.goalReachedKept(formatMoney(goal.plannedAmount, displayCurrency))}
               </p>
             </div>
           ))}

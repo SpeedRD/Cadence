@@ -191,3 +191,37 @@ export function spentOutsideBudgets(spent: BudgetSpent, budget: Pick<PeriodBudge
   }
   return round2(total);
 }
+
+/** One category's spending in one of Reports' two groups. */
+export interface SplitLine {
+  categoryId: string | null;
+  name: string;
+  color: string;
+  spent: number;
+}
+
+/**
+ * The period's spending by category split the way the budget sees it:
+ * fixed - the recurring payments and Afford plans posted or paid, and goal
+ * contributions' own expenses (each line's fixedSpent) - and everyday, the
+ * rest. Read from the same lines (getPeriodSummary's total view), so the two
+ * totals add up to the lines' total exactly: everyday's total is that total
+ * less fixed's.
+ */
+export function splitSpendingLines(
+  lines: readonly { categoryId: string | null; name: string; color: string; spent: number; fixedSpent?: number }[],
+): { fixed: SplitLine[]; everyday: SplitLine[]; fixedTotal: number; everydayTotal: number; total: number } {
+  const fixed: SplitLine[] = [];
+  const everyday: SplitLine[] = [];
+  for (const line of lines) {
+    const fixedPart = round2(Math.min(line.spent, Math.max(0, line.fixedSpent ?? 0)));
+    const everydayPart = round2(line.spent - fixedPart);
+    const base = { categoryId: line.categoryId, name: line.name, color: line.color };
+    if (fixedPart > 0) fixed.push({ ...base, spent: fixedPart });
+    if (everydayPart > 0) everyday.push({ ...base, spent: everydayPart });
+  }
+  const bySpent = (a: SplitLine, b: SplitLine) => b.spent - a.spent;
+  const total = round2(lines.reduce((sum, line) => sum + line.spent, 0));
+  const fixedTotal = round2(fixed.reduce((sum, line) => sum + line.spent, 0));
+  return { fixed: fixed.sort(bySpent), everyday: everyday.sort(bySpent), fixedTotal, everydayTotal: round2(total - fixedTotal), total };
+}

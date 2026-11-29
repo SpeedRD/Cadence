@@ -22,6 +22,7 @@ import { MIN_DEBTS_TO_COMPARE } from "@/lib/debt-payoff";
 import { getDictionary } from "@/lib/i18n";
 import { periodKey } from "@/lib/period";
 import { prisma } from "@/lib/prisma";
+import { reachedBy } from "@/lib/goal-plan";
 
 export const metadata = { title: "Goals - Cadence" };
 
@@ -201,7 +202,7 @@ export default async function GoalsPage() {
                   />
                 </div>
 
-                {goal.plan.planned !== null && (goal.plan.planned > 0 || goal.plan.contributed > 0) ? (
+                {goal.plan.planned !== null && !reachedBy(goal.plan.achievedAt, goal.plan.period) && (goal.plan.planned > 0 || goal.plan.contributed > 0) ? (
                   <p className="text-xs text-muted-foreground">
                     {t.planVersusContributed(
                       formatPeriodShort(goal.plan.period, context.language),

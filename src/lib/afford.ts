@@ -150,6 +150,8 @@ export interface ScheduledPayment {
   kind: "payment" | "contribution" | "goal";
   /** An estimated goal contribution (a period with no confirmed check-in), not a scheduled charge. */
   estimated: boolean;
+  /** A payment of a plan recorded from Afford (RecurringItem.fromAfford). Absent reads as false. */
+  fromAfford?: boolean;
 }
 
 export interface EstimatedGoalFunding {
@@ -275,6 +277,8 @@ export interface PeriodProjection {
     incomePeriods: number;
     /** The recurring contributions' part of `committed` (the rest is subscriptions and goal funding). Absent reads as 0. */
     contributions?: number;
+    /** The part of `committed` owed by plans recorded from Afford (fromAfford payments), among the subscriptions. Absent reads as 0. */
+    affordPlans?: number;
     /** The goal funding part of `committed`: the confirmed GOAL rows, or the estimate. Absent reads as `estimatedGoalFunding`. */
     goalPlan?: number;
     /**
@@ -317,6 +321,12 @@ export interface PeriodProjection {
   goalPlans: ProjectedGoalPlan[];
   /** The charges behind `committed`, one per occurrence or GOAL row (ScheduledPayment). Absent reads as none. */
   scheduled?: ScheduledPayment[];
+  /**
+   * Every active account's own figures, as `account` is for the chosen one -
+   * the same loop computes them all, so `account` is one of these. Absent on
+   * a hand-built projection.
+   */
+  accounts?: PeriodProjection["account"][];
   /**
    * How many comparable periods were looked at - up to HISTORY_PERIODS, fewer
    * when Settings' "count history from" date drops some of them (see
@@ -474,6 +484,11 @@ export function roomFromProjection(projection: PeriodProjection): FlexibleRoom {
   });
 }
 
+/** An account's room above its buffer in a period before any purchase (AccountCheck.headroomBefore): income - committed - essentialFixed - buffer. */
+export function accountHeadroom(account: Pick<PeriodProjection["account"], "income" | "committed" | "essentialFixed" | "buffer">): number {
+  return round2(account.income - account.committed - account.essentialFixed - account.buffer);
+}
+
 /**
  * Judges every affected period and the purchase as a whole. `projections`
  * must hold an entry for each period key the installments touch; a missing
@@ -501,12 +516,7 @@ export function evaluateAffordability(input: {
     const accountInstallment = round2(
       convert(installmentTotal, currency, projection.account.currency, rates),
     );
-    const headroomBefore = round2(
-      projection.account.income -
-        projection.account.committed -
-        projection.account.essentialFixed -
-        projection.account.buffer,
-    );
+    const headroomBefore = accountHeadroom(projection.account);
     const headroomAfter = round2(headroomBefore - accountInstallment);
     const account: AccountCheck = {
       accountId: projection.account.accountId,

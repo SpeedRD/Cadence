@@ -34,6 +34,11 @@ export interface AccountBalance {
   openingBalance: { id: string; amount: number; date: Date } | null;
 }
 
+/** What the accounts hold together today, in the display currency: their displayBalance summed - the Accounts page's total and the Dashboard's "Money in your accounts". */
+export function balancesTotal(accounts: readonly Pick<AccountBalance, "displayBalance">[]): number {
+  return round2(accounts.reduce((total, account) => total + account.displayBalance, 0));
+}
+
 /**
  * The currencies the user's money is actually in: every active account's,
  * active recurring item's and open goal's. The shell judges its stale-rates

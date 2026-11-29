@@ -110,6 +110,47 @@ export function flexibleRoomFrom(basis: FlexibleRoomBasis, inputs: FlexibleRoomI
   };
 }
 
+export type RoomLineKey = "income" | "carryover" | "buffer" | "scheduled" | "goals" | "essential" | "cap";
+
+/** One term of K4's sum: +1 adds to the room, -1 takes from it; `amount` is never negative. */
+export interface RoomLine {
+  key: RoomLineKey;
+  sign: 1 | -1;
+  amount: number;
+}
+
+/**
+ * K4's available as the short sum the Dashboard's check-in card shows:
+ * income (+ carryover) - buffer - scheduled (the period's payments and
+ * recurring contributions, `commitments`) - goals - essential fixed - cap.
+ * The room's own terms, so they add up to `available` to the cent. A term
+ * that is 0, other than income, scheduled and buffer, is left out.
+ */
+export function roomLines(
+  room: Pick<FlexibleRoom, "income" | "carryover" | "buffer" | "commitments" | "goalPlan" | "essential" | "cap">,
+): RoomLine[] {
+  const lines: RoomLine[] = [{ key: "income", sign: 1, amount: room.income }];
+  if (room.carryover !== 0) lines.push({ key: "carryover", sign: room.carryover > 0 ? 1 : -1, amount: Math.abs(room.carryover) });
+  lines.push({ key: "buffer", sign: -1, amount: room.buffer });
+  lines.push({ key: "scheduled", sign: -1, amount: room.commitments });
+  if (room.goalPlan !== 0) lines.push({ key: "goals", sign: -1, amount: room.goalPlan });
+  if (room.essential !== 0) lines.push({ key: "essential", sign: -1, amount: room.essential });
+  if (room.cap > 0) lines.push({ key: "cap", sign: -1, amount: room.cap });
+  return lines;
+}
+
+/**
+ * What the flexible categories were given against what the plan left them
+ * (available): by how much the allocations go past it, allocated -
+ * available, 0 when they do not or nothing is allocated (a plan short before
+ * any allocation is a shortfall, said as a negative available). Said
+ * instead of an unallocated 0 when it is above 0.
+ */
+export function overAllocation(allocated: number, available: number): number {
+  if (allocated <= 0) return 0;
+  return Math.max(0, round2(allocated - available));
+}
+
 /**
  * The cushion beside "Available": every account's reported balance before
  * the pay, summed, with the cap added back - an account with income that was

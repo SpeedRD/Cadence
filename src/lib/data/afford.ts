@@ -102,6 +102,7 @@ import { periodBudgetFrom, spentOutsideBudgets } from "@/lib/budget-spending";
 import { convert } from "@/lib/currency";
 import { num, round2 } from "@/lib/money";
 import { comparableHistory as historyWalk } from "@/lib/history-window";
+import { heldGoalRows } from "@/lib/goal-plan";
 import { defaultProtectedBuffer, planGoalFunding } from "@/lib/payday";
 import {
   goalWindow,
@@ -116,6 +117,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { coverOccurrence } from "@/lib/earmarks";
 import { scheduleDates, whole, wholeAmount, type CommitmentOccurrence } from "@/lib/period-commitments";
+import { periodOutlook, type PeriodOutlook } from "@/lib/period-outlook";
 import { previewPostingFrom, type PostingPreview } from "@/lib/recurring";
 import { recurringExternalId } from "@/lib/recurring-settlement";
 import type { affordInputSchema } from "@/lib/validation";
@@ -124,7 +126,7 @@ import type { z } from "zod";
 import { getAccountBalances } from "@/lib/data/accounts";
 import { loadBudgetSpent } from "@/lib/data/budget-spending";
 import { getAppContext } from "@/lib/data/context";
-import { loadGoalPeriodPlans } from "@/lib/data/goal-plan";
+import { loadGoalPeriodPlans, loadGoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadConfirmedRooms, type ConfirmedRoom } from "@/lib/data/flexible-room";
 import { loadOccurrenceEarmarks } from "@/lib/data/earmarks";
 import { loadCommitments } from "@/lib/data/period-commitments";
@@ -258,6 +260,8 @@ interface ScheduledCommitments {
   total: number;
   /** The recurring contributions' part of `total`. */
   contributions: number;
+  /** The part of `total` owed by plans recorded from Afford (fromAfford items). */
+  affordPlans: number;
   /** The confirmed GOAL rows' part of `total`. */
   goals: number;
   /** A CONFIRMED check-in exists for the period, so its goal funding (GOAL rows, or none) is in the figures above and is the real thing - nothing is to be estimated for it. */
@@ -282,9 +286,10 @@ interface ScheduledCommitments {
  *
  * A period that already has a CONFIRMED check-in also owes the goal funding
  * that check-in planned - its GOAL allocation rows, one per goal and account
- * in that account's currency. Confirming commits the money; logging the
- * contribution comes later, and Afford does not read the ledger to see
- * whether it has, so a planned draw counts either way. A period with no
+ * in that account's currency, at what each still holds (heldGoalRows).
+ * Confirming commits the money; logging the contribution comes later, and a
+ * planned draw counts whether or not it has - until its goal is reached:
+ * from then on only what was moved to it by hand stays counted. A period with no
  * confirmed check-in has nothing of the kind to add here; projectPeriods
  * estimates its goal funding instead, and `confirmed` tells it which is which.
  *
@@ -311,7 +316,7 @@ async function loadScheduledCommitments(
   const result = new Map<string, ScheduledCommitments>(
     periods.map((period) => [
       period.key,
-      { byAccount: new Map<string, number>(), total: 0, contributions: 0, goals: 0, confirmed: false, lines: [] as ScheduledPayment[] },
+      { byAccount: new Map<string, number>(), total: 0, contributions: 0, affordPlans: 0, goals: 0, confirmed: false, lines: [] as ScheduledPayment[] },
     ]),
   );
   if (periods.length === 0) return result;
@@ -343,11 +348,18 @@ async function loadScheduledCommitments(
         period: true,
         allocations: {
           where: { type: "GOAL" },
-          select: { plannedAmount: true, currency: true, accountId: true, goal: { select: { name: true } } },
+          select: { goalId: true, plannedAmount: true, currency: true, accountId: true, goal: { select: { name: true } } },
         },
       },
     }),
   ]);
+  // Which items are plans recorded from Afford, so the outlook can show them apart.
+  const itemIds = [...new Set([...commitments.values()].flatMap((occurrences) => occurrences.map((occurrence) => occurrence.itemId)))];
+  const fromAfford = new Set(
+    itemIds.length === 0
+      ? []
+      : (await prisma.recurringItem.findMany({ where: { id: { in: itemIds }, fromAfford: true }, select: { id: true } })).map((item) => item.id),
+  );
   for (const [key, occurrences] of commitments) {
     const bucket = result.get(key);
     if (!bucket) continue;
@@ -364,28 +376,44 @@ async function loadScheduledCommitments(
         accountId: occurrence.accountId,
         kind: occurrence.kind === "CONTRIBUTION" ? "contribution" : "payment",
         estimated: false,
+        fromAfford: fromAfford.has(occurrence.itemId),
       });
       if (occurrence.kind === "CONTRIBUTION") {
         bucket.contributions += convert(cost, occurrence.currency, context.displayCurrency, context.rates);
+      } else if (fromAfford.has(occurrence.itemId)) {
+        bucket.affordPlans += convert(cost, occurrence.currency, context.displayCurrency, context.rates);
       }
     }
   }
+  // What each confirmed plan's GOAL rows still hold (heldGoalRows): a goal
+  // reached by the period's end holds only what was moved to it by hand.
+  const confirmedPeriods = periods.filter((period) => checkins.some((checkin) => periodInfo(checkin).key === period.key));
+  const holds = await loadGoalPlanHolds(confirmedPeriods, commitments, context);
+  const toDisplay = (amount: number, currency: string) => convert(amount, currency, context.displayCurrency, context.rates);
   for (const checkin of checkins) {
     const bucket = result.get(periodInfo(checkin).key);
     if (!bucket) continue;
     bucket.confirmed = true;
-    for (const allocation of checkin.allocations) {
-      add(bucket, num(allocation.plannedAmount), allocation.currency, allocation.accountId);
+    const hold = holds.get(periodInfo(checkin).key)!;
+    const rows = heldGoalRows(
+      checkin.allocations.map((allocation) => ({ ...allocation, plannedAmount: num(allocation.plannedAmount) })),
+      hold.reached,
+      hold.movedByHand,
+      toDisplay,
+    );
+    for (const allocation of rows) {
+      if (allocation.heldAmount === 0) continue;
+      add(bucket, allocation.heldAmount, allocation.currency, allocation.accountId);
       bucket.lines.push({
         name: allocation.goal?.name ?? null,
         date: null,
-        amount: round2(num(allocation.plannedAmount)),
+        amount: round2(allocation.heldAmount),
         currency: allocation.currency,
         accountId: allocation.accountId,
         kind: "goal",
         estimated: false,
       });
-      bucket.goals += convert(num(allocation.plannedAmount), allocation.currency, context.displayCurrency, context.rates);
+      bucket.goals += toDisplay(allocation.heldAmount, allocation.currency);
     }
   }
   return result;
@@ -739,6 +767,7 @@ export async function projectPeriods(
     let periodIncome = 0;
     let periodBuffer = 0;
     let own: PeriodProjection["account"] | null = null;
+    const allAccounts: PeriodProjection["account"][] = [];
     for (const [index, { account, income, hasIncome, scheduledCommitted, buffer }] of figures.entries()) {
       const estimatedGoalFunding = estimatedByAccount.get(account.id) ?? 0;
       periodIncome += convert(income.amount, account.currency, context.displayCurrency, context.rates);
@@ -751,25 +780,26 @@ export async function projectPeriods(
       if (income.amount > 0 && (bufferAccounts === null || bufferAccounts.has(account.id))) {
         periodBuffer += convert(buffer, account.currency, context.displayCurrency, context.rates);
       }
-      if (account.id === chosen.id) {
-        // The chosen account's own check always applies its buffer, which
-        // never exceeds its projected income (defaultProtectedBuffer): with
-        // no income history it keeps none, the installment alone puts it
-        // short, and the verdict says the account has no income behind it
-        // rather than quietly waving the purchase through.
-        own = {
-          accountId: account.id,
-          name: account.name,
-          currency: account.currency,
-          income: income.amount,
-          committed: round2(scheduledCommitted + estimatedGoalFunding),
-          buffer,
-          essentialFixed: essentialShareFor(index, account),
-          basis: room ? "confirmed" : hasIncome ? "average" : "none",
-          incomePeriods: income.periods,
-          estimatedGoalFunding,
-        };
-      }
+      // Each account's own check always applies its buffer, which never
+      // exceeds its projected income (defaultProtectedBuffer): with no income
+      // history it keeps none, the installment alone puts it short, and the
+      // verdict says the account has no income behind it rather than quietly
+      // waving the purchase through. The chosen account's is `account`; the
+      // rest are kept beside it for the Recurring page's outlook.
+      const figure: PeriodProjection["account"] = {
+        accountId: account.id,
+        name: account.name,
+        currency: account.currency,
+        income: income.amount,
+        committed: round2(scheduledCommitted + estimatedGoalFunding),
+        buffer,
+        essentialFixed: essentialShareFor(index, account),
+        basis: room ? "confirmed" : hasIncome ? "average" : "none",
+        incomePeriods: income.periods,
+        estimatedGoalFunding,
+      };
+      allAccounts.push(figure);
+      if (account.id === chosen.id) own = figure;
     }
     if (!own) throw new Error(`Account ${chosen.id} is not among the active accounts`);
 
@@ -787,6 +817,7 @@ export async function projectPeriods(
             essentialFixed: room.essential,
             incomePeriods: depth,
             contributions: room.contributions,
+            affordPlans: round2(commitments?.affordPlans ?? 0),
             goalPlan: room.goalPlan,
             carryover: room.carryover,
             cap: room.cap,
@@ -801,12 +832,14 @@ export async function projectPeriods(
             essentialFixed: essential.amount,
             incomePeriods: depth,
             contributions: round2(commitments?.contributions ?? 0),
+            affordPlans: round2(commitments?.affordPlans ?? 0),
             goalPlan: round2((commitments?.goals ?? 0) + periodEstimated),
           },
       essentialFixedBasis: essential.basis,
       estimatedGoals,
       goalPlans: projectedGoalPlans,
       scheduled: commitments?.lines ?? [],
+      accounts: allAccounts,
       // The comparable periods actually walked for this projection - `incomes`
       // is built by mapping over the (possibly boundary-filtered) `history`
       // array above, so this is HISTORY_PERIODS unless "count history
@@ -1160,6 +1193,35 @@ export async function recheckAffordItems(context: AffordContext): Promise<Afford
 export const getAffordRechecks = cache(async (): Promise<AffordTrackedItem[]> => {
   const [context, settings] = await Promise.all([getAppContext(), getSettings()]);
   return recheckAffordItems({
+    ...context,
+    bufferPercent: settings.bufferPercent,
+    bufferFloorAmount: num(settings.bufferFloorAmount),
+    bufferFloorCurrency: settings.bufferFloorCurrency,
+  });
+});
+
+/** How many pay periods the Recurring page's outlook shows: the current one and the next three. */
+export const OUTLOOK_PERIODS = 4;
+
+/**
+ * The Recurring page's "Next pay periods" outlook (src/lib/period-outlook.ts):
+ * the current pay period and the next OUTLOOK_PERIODS - 1, each from Afford's
+ * own projection of it with no purchase - the figures every From Afford
+ * badge and Afford verdict are judged against. Empty with no active account.
+ */
+export async function loadPeriodOutlook(context: AffordContext): Promise<PeriodOutlook[]> {
+  const accounts = await loadActiveAccounts();
+  if (accounts.length === 0) return [];
+  const refs: PeriodRef[] = [periodForDate(context.today)];
+  while (refs.length < OUTLOOK_PERIODS) refs.push(nextPeriod(refs[refs.length - 1]));
+  const projections = await projectPeriods(refs, accounts[0], accounts, context);
+  return refs.map((ref) => periodOutlook(projections.get(periodInfo(ref).key)!));
+}
+
+/** loadPeriodOutlook for the request's own context, computed once per request. */
+export const getPeriodOutlook = cache(async (): Promise<PeriodOutlook[]> => {
+  const [context, settings] = await Promise.all([getAppContext(), getSettings()]);
+  return loadPeriodOutlook({
     ...context,
     bufferPercent: settings.bufferPercent,
     bufferFloorAmount: num(settings.bufferFloorAmount),

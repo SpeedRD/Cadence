@@ -11472,6 +11472,316 @@ async function main() {
         await kWipe();
       }
 
+      console.log("-- a goal reached during a confirmed period stops holding its unpaid plan (reached-goal reservation) --");
+      {
+        // Oct 1-15 confirmed on Sep 30 with a 60,000 paycheck and three goals
+        // planned from it: Payback 4,000 (reached later by a contribution
+        // dated before the period's funding window, so nothing moves in it -
+        // the case found on a real app), Trip 3,000 (still open, 1,500 moved)
+        // and Partial 2,000 (500 moved in the window, then reached the same
+        // way). achievedAt is the wall-clock moment a goal crosses its target;
+        // the fixture places it inside the period.
+        const salary = await kAccount("Salary");
+        const payback = await prisma.goal.create({ data: { name: "Verify K Payback", targetAmount: 10000, currency: "DOP", targetDate: civilDate(2026, 11, 15), savedAmount: 6000 } });
+        await prisma.goalContribution.create({ data: { goalId: payback.id, amount: 6000, currency: "DOP", date: civilDate(2026, 9, 1) } });
+        const trip = await prisma.goal.create({ data: { name: "Verify K Trip", targetAmount: 20000, currency: "DOP", targetDate: civilDate(2027, 6, 30) } });
+        const partial = await prisma.goal.create({ data: { name: "Verify K Partial", targetAmount: 2500, currency: "DOP", targetDate: civilDate(2026, 11, 15) } });
+        const sep30 = kContext(civilDate(2026, 9, 30));
+        const draft = await kDraft(sep30);
+        const confirmed = await kConfirm(
+          {
+            year: 2026,
+            month: 10,
+            period: "A",
+            accounts: draft.accounts
+              .filter((a) => !a.readOnly)
+              .map((a) => ({ accountId: a.accountId, reportedBalance: a.expectedLedgerBalance, incomeEntered: a.accountId === salary.id ? 60000 : 0, incomeNote: a.accountId === salary.id ? "Salary" : null })),
+            goals: [
+              { goalId: payback.id, funding: [{ accountId: salary.id, plannedAmount: 4000 }] },
+              { goalId: trip.id, funding: [{ accountId: salary.id, plannedAmount: 3000 }] },
+              { goalId: partial.id, funding: [{ accountId: salary.id, plannedAmount: 2000 }] },
+            ],
+            essentialCategories: [],
+            flexibleCategories: [],
+            includedCarryover: 0,
+            acknowledgedDeficit: true,
+            acknowledgedZeroBuffer: true,
+          },
+          sep30,
+        );
+        check("reached goal: Oct 1-15 confirmed with 60,000 and 9,000 planned for three goals", confirmed.ok === true);
+        const { loadConfirmedRooms: rgRooms } = await import("../src/lib/data/flexible-room");
+        const oct5 = kContext(civilDate(2026, 10, 5));
+        const octA = periodInfo(kRef(2026, 10, "A"));
+        const rgRoom = async () => (await rgRooms([octA], oct5)).get(octA.key)!;
+        const rgAfford = async () => (await kProject([kRef(2026, 10, "A")], salary, [salary], oct5)).get("2026-10-A")!;
+        const before = await rgRoom();
+        eq("reached goal: before any goal is reached the plan holds all 9,000 (60,000 - 6,000 buffer - 9,000 = 45,000)", `${before.goalPlan}:${before.available}`, "9000:45000");
+
+        // In the window: 1,500 to Trip and 500 to Partial, by hand from the salary.
+        await kLog({ goalId: trip.id, accountId: salary.id, amount: 1500, date: civilDate(2026, 10, 2), note: null }, kRates);
+        await kLog({ goalId: partial.id, accountId: salary.id, amount: 500, date: civilDate(2026, 10, 2), note: null }, kRates);
+        await kRebuild(trip.id);
+        await kRebuild(partial.id);
+        const moved = await rgRoom();
+        eq("reached goal: money moved to goals still open changes nothing the plan holds", `${moved.goalPlan}:${moved.available}:${moved.goalMoneyOutside}`, "9000:45000:0");
+
+        // Payback and Partial reached by contributions dated Sep 28, before the window.
+        await kLog({ goalId: payback.id, accountId: salary.id, amount: 4000, date: civilDate(2026, 9, 28), note: null }, kRates);
+        await kLog({ goalId: partial.id, accountId: salary.id, amount: 2000, date: civilDate(2026, 9, 28), note: null }, kRates);
+        await kRebuild(payback.id);
+        await kRebuild(partial.id);
+        check(
+          "reached goal: Payback and Partial are reached, Trip is not",
+          (await prisma.goal.findUniqueOrThrow({ where: { id: payback.id } })).achievedAt !== null &&
+            (await prisma.goal.findUniqueOrThrow({ where: { id: partial.id } })).achievedAt !== null &&
+            (await prisma.goal.findUniqueOrThrow({ where: { id: trip.id } })).achievedAt === null,
+        );
+        await prisma.goal.updateMany({ where: { id: { in: [payback.id, partial.id] } }, data: { achievedAt: new Date(Date.UTC(2026, 9, 3, 15)) } });
+        const reached = await rgRoom();
+        eq(
+          "reached goal: the plan now holds Trip's 3,000 + the 500 moved to Partial, and Payback's unpaid 4,000 and Partial's unpaid 1,500 are back in the room (was 9,000 held, 45,000 available)",
+          `${reached.goalPlan}:${reached.available}:${reached.goalMoneyOutside}`,
+          "3500:50500:0",
+        );
+        eq("reached goal: what the plan left flexible categories moves by exactly the released 5,500", round2(reached.available - before.available), 5500);
+        const afford = await rgAfford();
+        eq(
+          "reached goal: Afford's period-wide and per-account checks hold the same 3,500 (was 9,000 each)",
+          `${afford.flexible.committed}:${afford.account.committed}`,
+          "3500:3500",
+        );
+        eq(
+          "reached goal: Afford lists the goal money held, one line per goal still holding some",
+          (afford.scheduled ?? []).filter((line) => line.kind === "goal").map((line) => `${line.name}=${line.amount}`).sort().join(","),
+          "Verify K Partial=500,Verify K Trip=3000",
+        );
+        const reopened = await kDraft(oct5);
+        eq(
+          "reached goal: the reopened check-in lists both reached goals at what they still hold, beside what was confirmed",
+          (reopened.reachedGoals ?? [])
+            .map((goal) => `${goal.name}=${goal.plannedAmount}/${(goal as { confirmedAmount?: number }).confirmedAmount}`)
+            .sort()
+            .join(","),
+          "Verify K Partial=500/2000,Verify K Payback=0/4000",
+        );
+        eq("reached goal: ... and its Step 3 figure is the room's", kSummarize(reopened, kRates).available, reached.available);
+        eq(
+          "reached goal: the stored GOAL rows are untouched",
+          (await prisma.paydayPlanAllocation.findMany({ where: { type: "GOAL", goalId: { in: [payback.id, trip.id, partial.id] } }, select: { plannedAmount: true } }))
+            .map((row) => num(row.plannedAmount))
+            .sort((a, b) => a - b)
+            .join(","),
+          "2000,3000,4000",
+        );
+
+        // Reached after the period ended: the period keeps its plan as confirmed.
+        await prisma.goal.update({ where: { id: payback.id }, data: { achievedAt: new Date(Date.UTC(2026, 9, 20, 15)) } });
+        eq("reached goal: a goal reached after the period's last day leaves that period's plan as it was", (await rgRoom()).goalPlan, 7500);
+        await kWipe();
+      }
+
+      console.log("-- Recurring page outlook: next pay periods as Afford projects them --");
+      {
+        // Oct 1-15 confirmed on Sep 30: a 60,000 paycheck on Salary, 3,000
+        // planned for Trip. Rent 10,000 (Oct 10), a 2,000 plan recorded from
+        // Afford (Oct 12, three payments left) and a 1,000 recurring
+        // contribution to Trip (Oct 8), all on Salary; a second account with
+        // nothing on it. Read on Mon Oct 5.
+        const { loadPeriodOutlook: oLoad } = await import("../src/lib/data/afford");
+        const { recheckAffordItems: oRecheck } = await import("../src/lib/data/afford");
+        const { outlookTotal: oTotal, outlookCommitted: oCommitted } = await import("../src/lib/period-outlook");
+        const { recordedPlanBreakdown: oBadge, breakdownTotal: oBreakTotal } = await import("../src/lib/afford-breakdown");
+        const { roomFromProjection: oRoom } = await import("../src/lib/afford");
+        const { loadConfirmedRooms: oRooms } = await import("../src/lib/data/flexible-room");
+        const salary = await kAccount("Salary");
+        const spare = await kAccount("Spare");
+        const trip = await prisma.goal.create({ data: { name: "Verify K Trip", targetAmount: 50000, currency: "DOP", targetDate: civilDate(2027, 6, 30) } });
+        await kItem({ name: "Rent", amount: 10000, kind: "SUBSCRIPTION", nextDate: civilDate(2026, 10, 10), accountId: salary.id });
+        await kItem({ name: "Trip Auto", amount: 1000, kind: "CONTRIBUTION", nextDate: civilDate(2026, 10, 8), accountId: salary.id, goalId: trip.id });
+        const tv = await prisma.recurringItem.create({
+          data: { name: "Verify K TV", amount: 2000, currency: "DOP", frequency: "MONTHLY", anchorDay: 12, nextDate: civilDate(2026, 10, 12), kind: "SUBSCRIPTION", accountId: salary.id, active: true, fromAfford: true, remainingOccurrences: 3 },
+        });
+        const sep30 = kContext(civilDate(2026, 9, 30));
+        const draft = await kDraft(sep30);
+        const confirmed = await kConfirm(
+          {
+            year: 2026,
+            month: 10,
+            period: "A",
+            accounts: draft.accounts
+              .filter((a) => !a.readOnly)
+              .map((a) => ({ accountId: a.accountId, reportedBalance: a.expectedLedgerBalance, incomeEntered: a.accountId === salary.id ? 60000 : 0, incomeNote: a.accountId === salary.id ? "Salary" : null })),
+            goals: [{ goalId: trip.id, funding: [{ accountId: salary.id, plannedAmount: 3000 }] }],
+            essentialCategories: [],
+            flexibleCategories: [],
+            includedCarryover: 0,
+            acknowledgedDeficit: true,
+            acknowledgedZeroBuffer: true,
+          },
+          sep30,
+        );
+        check("outlook: Oct 1-15 confirmed", confirmed.ok === true);
+        const oct5 = kContext(civilDate(2026, 10, 5));
+        const outlook = await oLoad(oct5);
+        eq("outlook: the current pay period and the next three", outlook.map((period) => period.key).join(","), "2026-10-A,2026-10-B,2026-11-A,2026-11-B");
+        const octA = outlook[0];
+        eq(
+          "outlook: Oct 1-15 reads income 60,000 confirmed - payments 10,000 - Afford plans 2,000 - contributions 1,000 - goal funding 3,000 - buffer 6,000 = 38,000 left to spend",
+          `${octA.confirmed}|${octA.lines.map((line) => `${line.key}:${line.sign * line.amount}`).join("|")}|=${octA.left}`,
+          "true|income:60000|payments:-10000|affordPlans:-2000|contributions:-1000|goals:-3000|buffer:-6000|=38000",
+        );
+        eq(
+          "outlook: each subtotal expands to its own items",
+          ["payments", "affordPlans", "contributions", "goals"]
+            .map((key) => `${key}=${(octA.lines.find((line) => line.key === key)?.items ?? []).map((item) => `${item.name}@${item.amount}`).join("+")}`)
+            .join("|"),
+          "payments=Verify K Rent@10000|affordPlans=Verify K TV@2000|contributions=Verify K Trip Auto@1000|goals=Verify K Trip@3000",
+        );
+        eq(
+          "outlook: each account's own room above its buffer (Salary 38,000, Spare 0)",
+          octA.accounts.filter((account) => account.name.startsWith("Verify K ")).map((account) => `${account.name}:${account.left}`).sort().join(","),
+          "Verify K Salary:38000,Verify K Spare:0",
+        );
+        eq("outlook: Oct 1-15's left to spend is the confirmed room's available", octA.left, (await oRooms([periodInfo(kRef(2026, 10, "A"))], oct5)).get("2026-10-A")!.available);
+        const refs = outlook.map((period) => period.period);
+        // Every active account, as the outlook projects them (other sections'
+        // accounts with history included).
+        const oActive = await prisma.account.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true, currency: true } });
+        eq("outlook: one line per active account", octA.accounts.map((account) => account.accountId).join(","), oActive.map((account) => account.id).join(","));
+        const bySalary = await kProject(refs, salary, oActive, oct5);
+        const bySpare = await kProject(refs, spare, oActive, oct5);
+        for (const period of outlook) {
+          const projection = bySalary.get(period.key)!;
+          eq(`outlook ${period.key}: the lines add up to left to spend`, oTotal(period.lines), period.left);
+          eq(`outlook ${period.key}: the subtotals add up to Afford's committed exactly`, oCommitted(period.lines), projection.flexible.committed);
+          eq(`outlook ${period.key}: left to spend is Afford's available for flexible categories`, period.left, oRoom(projection).available);
+          for (const [account, byAccount] of [[salary, bySalary], [spare, bySpare]] as const) {
+            const own = byAccount.get(period.key)!.account;
+            eq(
+              `outlook ${period.key}: ${account.name}'s line is its own account check (income - committed - essential - buffer)`,
+              period.accounts.find((line) => line.accountId === account.id)?.left,
+              round2(own.income - own.committed - own.essentialFixed - own.buffer),
+            );
+          }
+        }
+        // The From Afford badge: its re-check judges the plan's payments
+        // against the same projection, the plan's own schedule left out and
+        // put back as its installments - both checks must land where the
+        // outlook does, in every period the plan pays in.
+        const tracked = (await oRecheck(oct5)).find((entry) => entry.itemId === tv.id);
+        check("outlook: the Afford plan is re-checked", tracked !== undefined);
+        const badge = tracked ? oBadge(tracked.verdict, tracked.name, kRates) : null;
+        const badgePeriod = outlook.find((period) => period.key === badge?.key);
+        check("outlook: the badge reports a period the outlook shows", badgePeriod !== undefined);
+        if (badge && badgePeriod) {
+          const flexibleCheck = badge.deciding.check === "flexible" ? badge.deciding : badge.other;
+          const accountCheck = badge.deciding.check === "account" ? badge.deciding : badge.other;
+          eq(`outlook: the badge's all-accounts sum for ${badge.key} ends where the outlook's left to spend does`, `${oBreakTotal(flexibleCheck.lines)}:${flexibleCheck.after}`, `${badgePeriod.left}:${badgePeriod.left}`);
+          eq(`outlook: ... its scheduled line is the outlook's four subtotals`, flexibleCheck.lines.find((line) => line.key === "scheduled")?.amount, oCommitted(badgePeriod.lines));
+          eq(`outlook: the badge's account check for ${badge.key} is the outlook's line for that account`, accountCheck.after, badgePeriod.accounts.find((line) => line.accountId === salary.id)?.left);
+        }
+        for (const verdictPeriod of tracked?.verdict.periods ?? []) {
+          const period = outlook.find((entry) => entry.key === verdictPeriod.key);
+          if (!period) continue;
+          eq(`outlook: in ${period.key}, where the plan pays, Afford's re-check leaves what the outlook shows (all accounts)`, verdictPeriod.flexible.availableAfter, period.left);
+          eq(`outlook: ... and for the plan's account`, verdictPeriod.account.headroomAfter, period.accounts.find((line) => line.accountId === salary.id)?.left);
+        }
+        await kWipe();
+      }
+
+      console.log("-- simpler numbers: Dashboard headline, check-in card sum, over-allocation, Reports fixed vs everyday --");
+      {
+        // Oct 1-15 confirmed on Sep 30 with a 60,000 paycheck and 5,000 for a
+        // flexible category; then, by Mon Oct 5: rent 10,000 posted Oct 2
+        // (Bills), 1,500 spent in the flexible category, 500 logged by hand
+        // to a goal.
+        const { periodHeadline: cHeadline } = await import("../src/lib/period-headline");
+        const { roomLines: cRoomLines, overAllocation: cOver } = await import("../src/lib/flexible-room");
+        const { splitSpendingLines: cSplit } = await import("../src/lib/budget-spending");
+        const { loadConfirmedRooms: cRooms } = await import("../src/lib/data/flexible-room");
+        const salary = await kAccount("Salary");
+        const fun = await prisma.category.create({ data: { name: "Verify K Fun", kind: "EXPENSE", color: "#3366aa" } });
+        const goal = await prisma.goal.create({ data: { name: "Verify K Pot", targetAmount: 20000, currency: "DOP", targetDate: civilDate(2027, 6, 30) } });
+        await kItem({ name: "Rent", amount: 10000, kind: "SUBSCRIPTION", nextDate: civilDate(2026, 10, 2), accountId: salary.id, categoryId: billsForK.id });
+        try {
+          const sep30 = kContext(civilDate(2026, 9, 30));
+          const draft = await kDraft(sep30);
+          const confirmed = await kConfirm(
+            {
+              year: 2026,
+              month: 10,
+              period: "A",
+              accounts: draft.accounts
+                .filter((a) => !a.readOnly)
+                .map((a) => ({ accountId: a.accountId, reportedBalance: a.expectedLedgerBalance, incomeEntered: a.accountId === salary.id ? 60000 : 0, incomeNote: a.accountId === salary.id ? "Salary" : null })),
+              goals: [],
+              essentialCategories: [],
+              flexibleCategories: [{ categoryId: fun.id, plannedAmount: 5000 }],
+              includedCarryover: 0,
+              acknowledgedDeficit: true,
+              acknowledgedZeroBuffer: true,
+            },
+            sep30,
+          );
+          check("simpler numbers: Oct 1-15 confirmed with 5,000 for the flexible category", confirmed.ok === true);
+          const oct5 = kContext(civilDate(2026, 10, 5));
+          await kPost(civilDate(2026, 10, 5));
+          await prisma.transaction.create({ data: { accountId: salary.id, type: "EXPENSE", amount: 1500, currency: "DOP", date: civilDate(2026, 10, 3), categoryId: fun.id, note: "Verify K everyday", source: "MANUAL" } });
+          await kLog({ goalId: goal.id, accountId: salary.id, amount: 500, date: civilDate(2026, 10, 4), note: null }, kRates);
+          const octA = periodInfo(kRef(2026, 10, "A"));
+
+          const within = await kSummary(octA, oct5 as never);
+          const h1 = cHeadline(within);
+          eq(
+            "simpler numbers: within the plan the headline reads the summary's own figures: budgeted 5,000, spent 1,500, 3,500 left, per day = safe to spend per day",
+            `${h1.over}|${h1.budgeted}|${h1.spent}|${h1.left}|${h1.amount}|${h1.perDay}|${h1.daysRemaining}`,
+            `false|${within.periodBudget}|${within.spent}|${within.safeToSpend}|3500|${within.safeToSpendPerDay}|${within.daysRemaining}`,
+          );
+          eq("simpler numbers: ... budgeted - spent is left, to the cent", round2(h1.budgeted - h1.spent), h1.left);
+          eq("simpler numbers: ... and the quiet line is what left outside the budget (rent 10,000 + the goal's 500)", h1.outsideBudget, round2(within.totalSpent - within.spent));
+          eq("simpler numbers: ... which here is 10,500", h1.outsideBudget, 10500);
+
+          // Reports: the same lines, split.
+          const split = cSplit(within.categories.filter((line) => line.spent > 0));
+          const linesTotal = round2(within.categories.reduce((sum, line) => sum + line.spent, 0));
+          eq("simpler numbers: Reports' fixed + everyday is the existing total", `${round2(split.fixedTotal + split.everydayTotal)}:${split.total}`, `${linesTotal}:${linesTotal}`);
+          eq("simpler numbers: ... everyday is the budget's own spending", split.everydayTotal, within.spent);
+          eq(
+            "simpler numbers: ... fixed holds the posted rent and the goal contribution, everyday the flexible spending",
+            `${split.fixed.map((line) => `${line.name}=${line.spent}`).sort().join(",")}|${split.everyday.map((line) => `${line.name}=${line.spent}`).join(",")}`,
+            `${[`${billsForK.name}=10000`, `${(await prisma.category.findFirstOrThrow({ where: { isSavingsDefault: true } })).name}=500`].sort().join(",")}|Verify K Fun=1500`,
+          );
+
+          // The check-in card's sum and allocation.
+          const room = (await cRooms([octA], oct5)).get(octA.key)!;
+          const lines = cRoomLines(room);
+          eq("simpler numbers: the check-in card's lines add up to available for flexible categories", round2(lines.reduce((sum, line) => sum + line.sign * line.amount, 0)), room.available);
+          eq("simpler numbers: ... income - buffer - scheduled (the rent) = 44,000", `${lines.map((line) => `${line.key}:${line.sign * line.amount}`).join("|")}=${room.available}`, "income:60000|buffer:-6000|scheduled:-10000=44000");
+          eq("simpler numbers: 5,000 allocated of 44,000 is not over-allocated", cOver(room.flexibleBudgeted, room.available), 0);
+
+          // Over the plan: the budget lowered to 1,000 with 1,500 spent.
+          await prisma.budget.updateMany({ where: { year: 2026, month: 10, period: "A", categoryId: fun.id }, data: { amount: 1000 } });
+          const overSummary = await kSummary(octA, oct5 as never);
+          const h2 = cHeadline(overSummary);
+          eq(
+            "simpler numbers: over the plan the headline says 500 over, no per-day figure",
+            `${h2.over}|${h2.amount}|${h2.perDay}|${h2.left}`,
+            `true|500|null|${overSummary.safeToSpend}`,
+          );
+
+          // Over-allocated: the budget raised past what the plan left.
+          await prisma.budget.updateMany({ where: { year: 2026, month: 10, period: "A", categoryId: fun.id }, data: { amount: 50000 } });
+          const raised = (await cRooms([octA], oct5)).get(octA.key)!;
+          eq("simpler numbers: 50,000 allocated of 44,000 is over-allocated by allocated - available = 6,000", `${cOver(raised.flexibleBudgeted, raised.available)}:${round2(raised.flexibleBudgeted - raised.available)}`, "6000:6000");
+          eq("simpler numbers: ... where the Budgets page used to say unallocated 0", raised.unallocated, 0);
+        } finally {
+          await kWipe();
+          await prisma.budget.deleteMany({ where: { categoryId: fun.id } });
+          await prisma.category.delete({ where: { id: fun.id } });
+        }
+      }
+
       console.log("-- D15: the plan counts the period's whole commitments; the card no longer drifts (trace (b)) --");
       {
         const salary = await kAccount("Salary");

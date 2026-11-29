@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSettings } from "@/lib/auth";
 import { isSameDay } from "@/lib/date";
+import { balancesTotal, getAccountBalances } from "@/lib/data/accounts";
 import { getAffordRechecks } from "@/lib/data/afford";
 import { getAppContext } from "@/lib/data/context";
 import { getDashboardData, UPCOMING_WINDOW_DAYS } from "@/lib/data/dashboard";
@@ -30,7 +31,7 @@ export default async function DashboardPage() {
   const context = await getAppContext();
   const dictionary = getDictionary(context.language);
   const t = dictionary.dashboard;
-  const [{ summary, upcoming, goals }, monthlyPace, paydayDraft, settings, affordRechecks, insights] =
+  const [{ summary, upcoming, goals }, monthlyPace, paydayDraft, settings, affordRechecks, insights, balances] =
     await Promise.all([
       getDashboardData(context),
       getMonthlyPace(context),
@@ -38,6 +39,7 @@ export default async function DashboardPage() {
       getSettings(),
       getAffordRechecks(),
       getInsights(),
+      getAccountBalances(context, { status: "ACTIVE" }),
     ]);
   // The posting_run_failed insight: the latest run threw. Not dismissible, so
   // it is always in the list while it is true and gone with the next good run.
@@ -85,7 +87,11 @@ export default async function DashboardPage() {
         cardRoom
           ? {
               income: cardRoom.income,
+              carryover: cardRoom.carryover,
               buffer: cardRoom.buffer,
+              commitments: cardRoom.commitments,
+              goalPlan: cardRoom.goalPlan,
+              cap: cardRoom.cap,
               available: cardRoom.available,
               flexibleBudgeted: cardRoom.flexibleBudgeted,
               essential: cardRoom.essential,
@@ -141,7 +147,17 @@ export default async function DashboardPage() {
       ) : null}
       <AffordViabilityAlert tracked={affordRechecks} locale={context.language} t={t} />
       {checkinLeads ? checkinCard : null}
-      <PeriodHero summary={summary} elapsed={elapsed} recommended={recommended} locale={context.language} t={t} />
+      <PeriodHero
+        summary={summary}
+        elapsed={elapsed}
+        recommended={recommended}
+        accounts={{
+          total: balancesTotal(balances),
+          list: balances.map((account) => ({ id: account.id, name: account.name, currency: account.currency, balance: account.balance })),
+        }}
+        locale={context.language}
+        t={t}
+      />
       <section className="sm:hidden">{upcomingCard}</section>
       {checkinLeads ? null : checkinCard}
 

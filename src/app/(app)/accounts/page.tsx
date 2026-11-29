@@ -19,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatMoney } from "@/lib/currency";
-import { getAccountBalances, type AccountBalance } from "@/lib/data/accounts";
+import { balancesTotal, getAccountBalances, type AccountBalance } from "@/lib/data/accounts";
 import { getAppContext } from "@/lib/data/context";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import { labelFor } from "@/lib/labels";
@@ -34,7 +34,7 @@ export default async function AccountsPage() {
     getAccountBalances(context, { status: "ACTIVE" }),
     getAccountBalances(context, { status: "ARCHIVED" }),
   ]);
-  const net = active.reduce((total, account) => total + account.displayBalance, 0);
+  const net = balancesTotal(active);
 
   return (
     <div className="space-y-5">

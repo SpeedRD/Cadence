@@ -7,6 +7,7 @@ import { formatDate, formatPeriodShort } from "@/lib/date-format";
 import type { Dictionary, Locale } from "@/lib/i18n";
 
 import type { GoalSummary } from "@/lib/data/goals";
+import { reachedBy } from "@/lib/goal-plan";
 
 export function GoalCard({
   goal,
@@ -81,7 +82,7 @@ export function GoalCard({
         ) : (
           <p className="text-xs text-muted-foreground">{t.noContributionsYet}</p>
         )}
-        {goal.plan.planned !== null && (goal.plan.planned > 0 || goal.plan.contributed > 0) ? (
+        {goal.plan.planned !== null && !reachedBy(goal.plan.achievedAt, goal.plan.period) && (goal.plan.planned > 0 || goal.plan.contributed > 0) ? (
           <p className="text-xs text-muted-foreground">
             {t.planVersusContributed(
               formatPeriodShort(goal.plan.period, locale),
