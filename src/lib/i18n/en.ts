@@ -1135,8 +1135,15 @@ export const en = {
     accountNoLongerActive: "That account is no longer active",
     acknowledgeFirst: "Acknowledge the shortfall before recording the purchase",
     alreadyPaid: "Already paid",
+    postsWhenRecorded: "Posts when recorded",
     allInstallmentsPaid:
-      "Every payment in this plan is dated before today, so they all count as already paid. There is nothing left to check or record.",
+      "Every payment in this plan is dated before today, so they all count as already paid. There is nothing left to check or record - turn on posting them below if they are missing from your accounts.",
+    /** Afford's version of the Recurring form's pastDateNote (postPastLabel on): what "I bought this" has posting charge at once. */
+    postPastNote: (count: number, first: string, last: string, capped: boolean) =>
+      `Recording it posts ${count === 1 ? `the charge dated ${first}` : `${count} charges dated ${first} - ${last}`} right away${capped ? "; the rest follow on later runs" : ""}.`,
+    /** The verdict when the user posts past payments and none falls in today's pay period or later. */
+    nothingAheadToCheck:
+      "Every payment is dated in a pay period that has already ended, so there is no pay period ahead to check it against.",
     frequencyAdverb: {
       WEEKLY: "every week",
       BIWEEKLY: "every 2 weeks",

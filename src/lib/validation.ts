@@ -723,7 +723,10 @@ const INSTALLMENT_COUNT_MESSAGE = `Use between 1 and ${MAX_INSTALLMENTS} install
  * one equal installment amount itself (equalInstallmentAmount), so the amount
  * the checks run on and the amount the RecurringItem records are the same
  * number by construction. `acknowledged` only matters to the confirm action,
- * which refuses a non-viable plan without it.
+ * which refuses a non-viable plan without it. `pastInstallments` is the
+ * Recurring form's choice for a first date behind today (pastOccurrencesFrom):
+ * "paid" (the default) counts the payments dated before today as already
+ * paid, "post" records them for posting to charge.
  */
 /**
  * What the Recurring form sends for the large-subscription room check - the
@@ -763,6 +766,7 @@ export const affordInputSchema = z
     firstDate: isoDate,
     accountId: z.string().trim().min(1, "Pick an account"),
     acknowledged: z.boolean().default(false),
+    pastInstallments: z.enum(["paid", "post"]).default("paid"),
   })
   // A recurring item cannot post a zero, so a price that rounds to nothing
   // per installment is refused here rather than recorded as a 0 subscription.

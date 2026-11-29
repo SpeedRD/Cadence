@@ -6056,6 +6056,96 @@ async function main() {
       await wipeStale();
     });
 
+    // D46 for Afford: the Recurring form's "Post them - they're not in my
+    // accounts" choice. Off (the default, or "paid") is B17 above, unchanged;
+    // on, the plan is recorded from its own first date and the posting run
+    // charges the past payments as it charges any backlog.
+    await attempt("Afford post past: off is unchanged", async () => {
+      const account = await staleAccount("Afford");
+      const sofa = { name: "Verify Stale Sofa Paid", currency: "USD" as const, frequency: "MONTHLY" as const, firstDate: civilDate(2026, 8, 5), accountId: account.id, totalAmount: 600, installments: 3, acknowledged: true };
+      const absent = await staleAfford.evaluateAffordRequest(sofa, staleContext);
+      const paid = await staleAfford.evaluateAffordRequest({ ...sofa, pastInstallments: "paid" }, staleContext);
+      if (!absent.ok || !paid.ok) throw new Error("evaluation refused");
+      const describe = (e: typeof paid) =>
+        e.ok ? `${e.recorded.count}:${e.recorded.paidCount}:${e.recorded.pastCount}:${toISODate(e.recorded.firstDate)}:${e.recorded.postsNow}:${e.verdict.periods.map((p) => p.key).join(",")}` : "";
+      eq("Afford post past: \"paid\" records exactly what no choice records", describe(paid), describe(absent));
+      eq("Afford post past: off, two past payments count as paid and one is recorded", describe(paid), "1:2:2:2026-10-05:null:2026-10-A");
+      await wipeStale();
+    });
+
+    await attempt("Afford post past: on, some past", async () => {
+      const account = await staleAccount("Afford");
+      // Aug 20 (an ended period) and Sep 20 (today's period, Sep B) are past; Oct 20 is ahead.
+      const desk = { name: "Verify Stale Desk", currency: "USD" as const, frequency: "MONTHLY" as const, firstDate: civilDate(2026, 8, 20), accountId: account.id, totalAmount: 600, installments: 3, acknowledged: true, pastInstallments: "post" as const };
+      const evaluated = await staleAfford.evaluateAffordRequest(desk, staleContext);
+      if (!evaluated.ok) throw new Error(`evaluation refused: ${evaluated.reason}`);
+      const r = evaluated.recorded;
+      eq("Afford post past: on, the whole plan is recorded from its own first date", `${r.amount}:${r.count}:${r.paidCount}:${r.pastCount}:${toISODate(r.firstDate)}:${r.pastInstallments}`, "200:3:0:2:2026-08-20:post");
+      eq("Afford post past: and the note says the next run posts the two past payments", r.postsNow ? `${r.postsNow.count}:${toISODate(r.postsNow.first)}:${toISODate(r.postsNow.last)}:${r.postsNow.capped}` : null, "2:2026-08-20:2026-09-20:false");
+      eq("Afford post past: Sep 20 posts into today's open period, so it is judged there with Oct 20", evaluated.verdict.installments.map((i) => `${toISODate(i.date)}@${i.periodKey}`).join(","), `2026-09-20@${staleContext.currentPeriod.key},2026-10-20@2026-10-B`);
+      eq("Afford post past: Aug 20's period has ended, so it is judged nowhere", evaluated.verdict.paidInstallments.map((i) => toISODate(i.date)).join(","), "2026-08-20");
+
+      const confirmed = await staleAfford.confirmAffordPurchase(desk, staleContext);
+      eq("Afford post past: confirming records the plan", confirmed.ok, true);
+      const item = await prisma.recurringItem.findFirstOrThrow({ where: { name: "Verify Stale Desk" } });
+      eq("Afford post past: the item is the plan as entered - first date, anchor, every payment", `${item.remainingOccurrences}:${toISODate(item.nextDate)}:${item.anchorDay}:${item.fromAfford}:${item.active}`, "3:2026-08-20:20:true:true");
+
+      const first = await staleRun(staleToday);
+      const afterFirst = await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } });
+      eq("Afford post past: the next run posts the two past payments, once each", `${first.transactionsCreated}:${await staleRows(item.id)}`, "2:2026-08-20,2026-09-20");
+      eq("Afford post past: and counts the plan down to the one still ahead", `${afterFirst.remainingOccurrences}:${toISODate(afterFirst.nextDate)}:${afterFirst.anchorDay}:${afterFirst.active}`, "1:2026-10-20:20:true");
+      const second = await staleRun(staleToday);
+      const afterSecond = await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } });
+      eq("Afford post past: a second run the same day posts nothing more", `${second.transactionsCreated}:${await staleRows(item.id)}:${afterSecond.remainingOccurrences}`, "0:2026-08-20,2026-09-20:1");
+
+      const tracked = staleRemaining({ ...afterSecond, amount: undefined } as never, num(afterSecond.amount), staleToday, staleContext.currentPeriod.key);
+      eq("Afford post past: the From Afford tracker counts the posted ones - only Oct 20 is left", tracked.map((i) => toISODate(i.date)).join(","), "2026-10-20");
+      const recheck = await staleAfford.recheckAffordItem(item.id, staleContext);
+      eq("Afford post past: and its re-check judges that one payment", recheck.ok ? recheck.verdict.installments.map((i) => toISODate(i.date)).join(",") : recheck.reason, "2026-10-20");
+
+      const onTheDay = await staleRun(civilDate(2026, 10, 20));
+      const finished = await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } });
+      eq("Afford post past: Oct 20 posts the last payment and ends the plan", `${onTheDay.transactionsCreated}:${await staleRows(item.id)}:${finished.active}:${finished.remainingOccurrences}`, "1:2026-08-20,2026-09-20,2026-10-20:false:0");
+      await wipeStale();
+    });
+
+    await attempt("Afford post past: on, all past, foreign currency", async () => {
+      const restoreRates = await seedStoredRates({ USD: 1, DOP: 60, EUR: 0.5 });
+      try {
+        const account = await staleAccount("Afford Pesos", "DOP");
+        const bike = { name: "Verify Stale Bike", currency: "USD" as const, frequency: "MONTHLY" as const, firstDate: civilDate(2026, 6, 5), accountId: account.id, totalAmount: 600, installments: 3, acknowledged: true };
+        const off = await staleAfford.evaluateAffordRequest({ ...bike, pastInstallments: "paid" }, staleContext);
+        eq("Afford post past: off, an all-past plan is still refused", `${off.ok}:${off.ok ? "" : off.reason}`, "false:all_installments_paid");
+        const offConfirm = await staleAfford.confirmAffordPurchase({ ...bike, pastInstallments: "paid" }, staleContext);
+        eq("Afford post past: off, it still cannot be recorded", `${offConfirm.ok}:${offConfirm.ok ? "" : offConfirm.reason}:${await prisma.recurringItem.count({ where: { name: "Verify Stale Bike" } })}`, "false:all_installments_paid:0");
+
+        const on = await staleAfford.evaluateAffordRequest({ ...bike, pastInstallments: "post" }, staleContext);
+        if (!on.ok) throw new Error(`evaluation refused: ${on.reason}`);
+        eq("Afford post past: on, an all-past plan is accepted with no period left to judge", `${on.verdict.periods.length}:${on.verdict.viable}:${on.verdict.installments.length}:${on.verdict.paidInstallments.length}`, "0:true:0:3");
+        eq("Afford post past: and records all three payments, all posting at once", `${on.recorded.count}:${toISODate(on.recorded.firstDate)}:${on.recorded.postsNow?.count}`, "3:2026-06-05:3");
+        const confirmed = await staleAfford.confirmAffordPurchase({ ...bike, pastInstallments: "post" }, staleContext);
+        eq("Afford post past: on, confirming records it", confirmed.ok, true);
+        const item = await prisma.recurringItem.findFirstOrThrow({ where: { name: "Verify Stale Bike" } });
+        eq("Afford post past: the item starts on Jun 5 with all three payments", `${item.remainingOccurrences}:${toISODate(item.nextDate)}:${item.anchorDay}`, "3:2026-06-05:5");
+
+        const run = await staleRun(staleToday);
+        const ended = await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } });
+        eq("Afford post past: the next run posts all three and the plan ends", `${run.transactionsCreated}:${await staleRows(item.id)}:${ended.active}:${ended.remainingOccurrences}`, "3:2026-06-05,2026-07-05,2026-08-05:false:0");
+        const rows = await prisma.transaction.findMany({ where: { source: "RECURRING", externalId: { startsWith: `${item.id}:` } }, orderBy: { date: "asc" } });
+        eq(
+          "Afford post past: in the peso account each is Cadence's estimate of the USD payment, not the bank's figure",
+          rows.map((row) => `${num(row.amount)}:${row.currency}:${row.originalAmount === null ? null : num(row.originalAmount)}:${row.originalCurrency}:${row.isBankFigure}`).join("|"),
+          ["12000:DOP:200:USD:false", "12000:DOP:200:USD:false", "12000:DOP:200:USD:false"].join("|"),
+        );
+        const again = await staleRun(staleToday);
+        eq("Afford post past: a second run posts nothing more", `${again.transactionsCreated}:${(await staleRows(item.id)).split(",").length}`, "0:3");
+        eq("Afford post past: a finished plan leaves the tracker", (await staleAfford.recheckAffordItems(staleContext)).some((tracked) => tracked.itemId === item.id), false);
+      } finally {
+        await wipeStale();
+        await restoreRates();
+      }
+    });
+
     await attempt("B17 copy", async () => {
       const { getDictionary: dictionaryFor } = await import("../src/lib/i18n");
       const en = dictionaryFor("en").afford;
@@ -6064,6 +6154,8 @@ async function main() {
       check("B17: and in Spanish", /ya pagad/i.test(es.recordedNote("$200.00", "cada mes", 1, "5 oct 2026", 2)) && !/ya pagad/i.test(es.recordedNote("$200.00", "cada mes", 1, "5 oct 2026", 0)));
       check("B17: the refusal has a message in both languages", en.allInstallmentsPaid.length > 10 && es.allInstallmentsPaid.length > 10);
       check("B17: the schedule marks a past row in both languages", en.alreadyPaid.length > 0 && es.alreadyPaid.length > 0 && en.alreadyPaid !== es.alreadyPaid);
+      check("Afford post past: the posts-now note names one charge or a range, and the cap, in both languages", /Aug 20, 2026/.test(en.postPastNote(1, "Aug 20, 2026", "Aug 20, 2026", false)) && /2 charges/.test(en.postPastNote(2, "Aug 20", "Sep 20", false)) && /later runs/.test(en.postPastNote(24, "a", "b", true)) && /2 cobros/.test(es.postPastNote(2, "a", "b", false)) && /siguientes/.test(es.postPastNote(24, "a", "b", true)));
+      check("Afford post past: the row tag and the no-period line exist in both languages", [en.postsWhenRecorded, es.postsWhenRecorded, en.nothingAheadToCheck, es.nothingAheadToCheck].every((text) => text.length > 5) && en.postsWhenRecorded !== es.postsWhenRecorded);
     });
 
     // B27, the import review's pre-filled next date.
@@ -6232,7 +6324,8 @@ async function main() {
     {
       const { affordInputSchema: schema } = await import("../src/lib/validation");
       const base = { name: "Verify Afford Schema", totalAmount: 100, installments: 3, currency: "USD", frequency: "MONTHLY", firstDate: "2026-10-01", accountId: "acc_1", acknowledged: false };
-      eq("the payload carries only the price and the count - no per-installment amounts", schema.safeParse(base).success ? Object.keys(schema.safeParse(base).data ?? {}).sort().join(",") : "rejected", "accountId,acknowledged,currency,firstDate,frequency,installments,name,totalAmount");
+      eq("the payload carries only the price and the count - no per-installment amounts (plus the past-payments choice, \"paid\" by default)", schema.safeParse(base).success ? Object.keys(schema.safeParse(base).data ?? {}).sort().join(",") : "rejected", "accountId,acknowledged,currency,firstDate,frequency,installments,name,pastInstallments,totalAmount");
+      eq("a payload without the choice counts past payments as paid; only \"post\" or \"paid\" is taken", `${schema.safeParse(base).data?.pastInstallments}:${schema.safeParse({ ...base, pastInstallments: "post" }).data?.pastInstallments}:${schema.safeParse({ ...base, pastInstallments: "skip" }).success}`, "paid:post:false");
       const zeroPrice = schema.safeParse({ ...base, totalAmount: 0 });
       eq("a zero price is refused", zeroPrice.success ? "accepted" : zeroPrice.error.issues[0]?.message, "Enter a price greater than 0");
       const tooMany = schema.safeParse({ ...base, installments: 121 });
@@ -7492,7 +7585,7 @@ async function main() {
           dictionary.afford.projectionDescription as (account: string, periods: number | null, coverage?: "all" | "none" | "some", confirmed?: string[]) => string;
         for (const [name, dictionary, none, someHint] of [
           ["en", enDictionary, "No payday check-in exists", "confirmed for Oct 1-15, but not for the other periods"],
-          ["es", esDictionary, "Todavía no existe un check-in de pago", "confirmado para Oct 1-15, pero no para los demás"],
+          ["es", esDictionary, "Todavía no existe un check-in del día de cobro", "confirmado para Oct 1-15, pero no para los demás"],
         ] as const) {
           const render = describeIn(dictionary);
           check(`B48.1 ${name}: 'none' says no check-in exists`, render("A", 3, "none").startsWith(none), render("A", 3, "none").slice(0, 60));
@@ -7501,7 +7594,7 @@ async function main() {
           check(`B48.1 ${name}: 'some' and 'none' keep the estimate sentence`, render("A", 3, "some", ["Oct 1-15"]).includes("*") && render("A", 3, "none").includes("*"));
         }
         eq("B48.12: the shell has both period ranges in both languages", `${enDictionary.shell.periodRangeFirstHalf}|${enDictionary.shell.periodRangeSecondHalf}|${esDictionary.shell.periodRangeFirstHalf}|${esDictionary.shell.periodRangeSecondHalf}`, "1-15|16-end|1 al 15|16 al final del mes");
-        eq("B48.12: the Spanish shell line reads naturally", esDictionary.shell.paidTwiceAMonth(esDictionary.shell.periodRangeSecondHalf), "Pago dos veces al mes. Los presupuestos van del 16 al final del mes.");
+        eq("B48.12: the Spanish shell line reads naturally", esDictionary.shell.paidTwiceAMonth(esDictionary.shell.periodRangeSecondHalf), "Cobras dos veces al mes. Los presupuestos van del 16 al final del mes.");
         const roomEn = enDictionary.recurring.roomDescription("DOP 10,000", "Oct 1-15", 3);
         const roomEs = esDictionary.recurring.roomDescription("DOP 10,000", "Oct 1-15", 3);
         check("B48.3: the room copy says single charge OR monthly total, goal funding, and no twice-a-month", roomEn.includes("one charge is DOP 10,000 or more, or when its monthly total") && roomEn.includes("goal funding") && roomEn.includes("Twice-a-month items are not checked"), roomEn.slice(0, 120));
@@ -15368,7 +15461,7 @@ async function main() {
         const refusal = (dictionary: Record<string, unknown>) =>
           typeof dictionary.incomeBelowLedger === "function" ? (dictionary.incomeBelowLedger as (a: { name: string; inLedger: string }[]) => string)([{ name: "Popular", inLedger: "DOP 60,000.00" }]) : "absent";
         eq("R1: the refusal says why, in English", refusal(en), "Nothing was saved: the income for Popular can't be less than the DOP 60,000.00 already in your ledger for this period. Those deposits are this period's pay and stay as they are.");
-        eq("R1: and in Spanish", refusal(es), "No se guardó nada: el ingreso de Popular no puede ser menor que los DOP 60,000.00 que ya están en tu libro para este periodo. Esos depósitos son el pago de este periodo y se quedan como están.");
+        eq("R1: and in Spanish", refusal(es), "No se guardó nada: el ingreso de Popular no puede ser menor que los DOP 60,000.00 que ya están en tu libro para este periodo. Esos depósitos son el sueldo de este periodo y se quedan como están.");
         await pWipe();
 
         // The user's shape: Popular gets a 15,450 net deposit and a 3,000
@@ -15439,7 +15532,7 @@ async function main() {
         const setAsideLine = (dictionary: Record<string, unknown>, count: number) =>
           typeof dictionary.ledgerDepositsSetAside === "function" ? (dictionary.ledgerDepositsSetAside as (n: number) => string)(count) : "absent";
         eq("R1 follow-up: Step 2's line, in English", `${setAsideLine(en, 1)} / ${setAsideLine(en, 2)}`, "1 deposit marked one-off or set aside for a payment is not counted as pay / 2 deposits marked one-off or set aside for a payment are not counted as pay");
-        eq("R1 follow-up: and in Spanish", `${setAsideLine(es, 1)} / ${setAsideLine(es, 2)}`, "1 depósito marcado como único o apartado para un pago no cuenta como pago / 2 depósitos marcados como únicos o apartados para un pago no cuentan como pago");
+        eq("R1 follow-up: and in Spanish", `${setAsideLine(es, 1)} / ${setAsideLine(es, 2)}`, "1 depósito marcado como único o apartado para un pago no cuenta como sueldo / 2 depósitos marcados como únicos o apartados para un pago no cuentan como sueldo");
 
         // The salary is now this check-in's pay: like a check-in's own
         // paycheck it cannot be earmarked for a recurring payment. The
@@ -15499,7 +15592,7 @@ async function main() {
         );
         const issues = (dictionary: Record<string, unknown>) => ((dictionary.earmarkIssues ?? {}) as Record<string, string>).adopted_paycheck ?? "absent";
         eq("R1 follow-up: the refusal, in English", issues(pDictionary("en").transactions as unknown as Record<string, unknown>), "This deposit is part of a confirmed payday check-in's paycheck: the plan already counts it as income, so it can't be set aside for a payment too");
-        eq("R1 follow-up: and in Spanish", issues(pDictionary("es").transactions as unknown as Record<string, unknown>), "Este depósito es parte del pago de un chequeo de pago confirmado: el plan ya lo cuenta como ingreso, así que no puede apartarse también para un pago");
+        eq("R1 follow-up: and in Spanish", issues(pDictionary("es").transactions as unknown as Record<string, unknown>), "Este depósito es parte del sueldo de un chequeo del día de cobro confirmado: el plan ya lo cuenta como ingreso, así que no puede apartarse también para un pago");
         await pWipe();
       }
 
@@ -17071,7 +17164,7 @@ async function main() {
         eq(
           "S7: and in Spanish",
           vLine(es, "incomeAdjusted", by(-1500)),
-          `Ingreso ajustado en ${by(-1500)} desde que confirmaste: cambió un depósito que este plan cuenta como pago: se apartó parte para un pago o cambió ese monto, o se editó, se marcó como único o se eliminó.`,
+          `Ingreso ajustado en ${by(-1500)} desde que confirmaste: cambió un depósito que este plan cuenta como sueldo: se apartó parte para un pago o cambió ese monto, o se editó, se marcó como único o se eliminó.`,
         );
         await prisma.transaction.delete({ where: { id: raised.salary.id } });
         const deleted = await vRoomOf(octB, vDay(10, 16));

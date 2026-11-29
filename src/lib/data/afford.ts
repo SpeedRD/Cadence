@@ -61,7 +61,10 @@
  *               period's.
  *
  * Installments dated before today are already paid: they are set aside before
- * anything is checked (evaluateAffordRequest) and never recorded.
+ * anything is checked (evaluateAffordRequest) and never recorded - unless the
+ * user says they are not in the accounts (pastInstallments "post", the
+ * Recurring form's choice), when the plan is recorded from its first date and
+ * posting charges them as it charges any backlog.
  *
  * A period whose payday check-in is confirmed is not projected: its figures
  * are what the check-in confirmed (K4, src/lib/data/flexible-room.ts) - the
@@ -110,6 +113,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { coverOccurrence } from "@/lib/earmarks";
 import { scheduleDates, whole, wholeAmount, type CommitmentOccurrence } from "@/lib/period-commitments";
+import { previewPostingFrom, type PostingPreview } from "@/lib/recurring";
 import { recurringExternalId } from "@/lib/recurring-settlement";
 import type { affordInputSchema } from "@/lib/validation";
 import type { z } from "zod";
@@ -132,7 +136,14 @@ import type { Prisma } from "@/generated/prisma/client";
 /** AppContext plus the buffer settings, the same shape confirmPaydayCheckin takes. */
 export type AffordContext = ConfirmPaydayCheckinContext;
 
-export type AffordInput = z.infer<typeof affordInputSchema>;
+/**
+ * The validated payload. `pastInstallments` is optional here so a caller
+ * that never offers the choice (the harness's older checks) means "paid", the
+ * schema's own default.
+ */
+export type AffordInput = Omit<z.infer<typeof affordInputSchema>, "pastInstallments"> & {
+  pastInstallments?: z.infer<typeof affordInputSchema>["pastInstallments"];
+};
 
 interface ActiveAccount {
   id: string;
@@ -787,13 +798,21 @@ export async function projectPeriods(
  * subtracted - the same equalInstallmentAmount() the evaluation ran on.
  * `count` is the payments still ahead, starting on `firstDate`, the first of
  * them; `paidCount` more are dated before today and count as already paid -
- * they are neither checked nor recorded.
+ * they are neither checked nor recorded. With `pastInstallments` "post" no
+ * payment counts as paid: `count` is the whole plan from its own first date,
+ * and `postsNow` says what the next posting run charges at once (the
+ * Recurring form's previewPostingFrom over the item about to be created).
+ * `pastCount` is how many payments are dated before today either way - what
+ * the choice is about.
  */
 export interface AffordRecordedPlan {
   amount: number;
   currency: string;
   count: number;
   paidCount: number;
+  pastCount: number;
+  pastInstallments: "paid" | "post";
+  postsNow: PostingPreview | null;
   frequency: AffordInput["frequency"];
   firstDate: Date;
   accountId: string;
@@ -871,8 +890,22 @@ export async function evaluateAffordRequest(
   // own (past) period, where nothing is committed and the room would look
   // larger than it was, and it is never recorded - posting would otherwise
   // charge it again on the next request.
-  const { paid, upcoming } = splitPaidInstallments(buildInstallments(dates, amount), context.today);
-  if (upcoming.length === 0) return { ok: false, reason: "all_installments_paid" };
+  //
+  // Unless the user says it is not in the accounts ("post", the Recurring
+  // form's choice, D46): then the plan is recorded from its first date and
+  // the next posting run charges every payment dated up to today. One whose
+  // period has ended is still judged nowhere (that period's room is history);
+  // one in today's period is new money leaving the period still open, so it
+  // is judged there with the payments ahead. A plan with nothing ahead is
+  // then still recorded - every payment posts.
+  const post = input.pastInstallments === "post";
+  const split = splitPaidInstallments(buildInstallments(dates, amount), context.today);
+  if (split.upcoming.length === 0 && !post) return { ok: false, reason: "all_installments_paid" };
+  const currentKey = periodForDate(context.today).key;
+  const paid = post ? split.paid.filter((installment) => installment.periodKey !== currentKey) : split.paid;
+  const upcoming = post ? [...split.paid.filter((installment) => installment.periodKey === currentKey), ...split.upcoming] : split.upcoming;
+  const recordedFirst = post ? dates[0] : upcoming[0].date;
+  const recordedCount = post ? dates.length : upcoming.length;
   const refs = [...new Set(upcoming.map((installment) => installment.periodKey))]
     .map((key) => parsePeriodKey(key))
     .filter((ref): ref is PeriodRef => ref !== null);
@@ -891,10 +924,23 @@ export async function evaluateAffordRequest(
     recorded: {
       amount,
       currency: input.currency,
-      count: upcoming.length,
-      paidCount: paid.length,
+      count: recordedCount,
+      paidCount: post ? 0 : paid.length,
+      pastCount: split.paid.length,
+      pastInstallments: post ? "post" : "paid",
+      postsNow: post
+        ? previewPostingFrom(
+            {
+              nextDate: recordedFirst,
+              frequency: input.frequency,
+              anchorDay: input.firstDate.getUTCDate(),
+              remainingOccurrences: recordedCount,
+            },
+            context.today,
+          )
+        : null,
       frequency: input.frequency,
-      firstDate: upcoming[0].date,
+      firstDate: recordedFirst,
       accountId: chosen.id,
       accountName: chosen.name,
     },
@@ -920,6 +966,14 @@ export type AffordConfirmation =
  * them, while the anchor stays the plan's own first date, so a month-end plan
  * keeps its 31st. Payments dated before today were paid already and are
  * never posted; a plan with none ahead is refused (see evaluateAffordRequest).
+ *
+ * With pastInstallments "post" the whole plan is recorded - nextDate its first
+ * date, the countdown every installment - exactly as the Recurring form saves
+ * a past due date the user chose to post: the item is overdue from the start,
+ * and the next postDueRecurringItems run (the per-request catch-up in
+ * getAppContext, or the cron) charges each payment dated up to today, counting
+ * the plan down by one per payment, as it posts any backlog. Nothing here
+ * posts.
  */
 export async function confirmAffordPurchase(
   input: AffordInput,

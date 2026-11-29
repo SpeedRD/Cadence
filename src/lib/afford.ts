@@ -388,9 +388,9 @@ export interface AffordVerdict {
   viable: boolean;
   /** The purchase's currency, which every installment amount is in. */
   currency: string;
-  /** The installments still ahead - the ones the periods below judge and "I bought this" records. */
+  /** The installments the periods below judge: the ones still ahead, plus - when the user chose to post the past ones - those dated before today in today's period. */
   installments: Installment[];
-  /** Installments dated before today, treated as already paid: judged nowhere and never recorded (see isPaidInstallment). */
+  /** Installments dated before today and judged nowhere: treated as already paid and never recorded (see isPaidInstallment), or - when the user chose to post them - posted into periods that have ended. */
   paidInstallments: Installment[];
   /** One per affected period, earliest first. */
   periods: PeriodVerdict[];
@@ -453,12 +453,12 @@ export function roomFromProjection(projection: PeriodProjection): FlexibleRoom {
  * one is a programming error rather than a shortfall, so it throws.
  */
 export function evaluateAffordability(input: {
-  /** The installments still ahead; the caller has already set aside any that are paid. */
+  /** The installments to judge; the caller has already set aside the ones judged nowhere. */
   installments: Installment[];
   currency: string;
   projections: Map<string, PeriodProjection>;
   rates: RateTable;
-  /** Installments already paid, carried on the verdict for the schedule; judged nowhere. */
+  /** Installments dated before today the caller set aside, carried on the verdict for the schedule; judged nowhere. */
   paidInstallments?: Installment[];
 }): AffordVerdict {
   const { installments, currency, projections, rates, paidInstallments = [] } = input;

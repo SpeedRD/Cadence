@@ -12,6 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   MAX_INSTALLMENTS,
   buildInstallments,
@@ -59,6 +60,7 @@ export function AffordCalculator({
 }) {
   const t = getDictionary(locale).afford;
   const common = getDictionary(locale).common;
+  const recurringT = getDictionary(locale).recurring;
 
   const [name, setName] = useState("");
   const [total, setTotal] = useState(0);
@@ -69,6 +71,9 @@ export function AffordCalculator({
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [evaluated, setEvaluated] = useState<Evaluated | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  // D46, the Recurring form's choice: payments dated before today count as
+  // already paid unless the user says they are not in the accounts.
+  const [postPast, setPostPast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recordedName, setRecordedName] = useState<string | null>(null);
   const [evaluating, startEvaluating] = useTransition();
@@ -89,6 +94,15 @@ export function AffordCalculator({
   const todayDate = fromISODate(today);
   const isPaid = (date: Date) => todayDate !== null && isPaidInstallment(date, todayDate);
   const hasPaidRows = installments.some((installment) => isPaid(installment.date));
+  const allPaidRows = installments.length > 0 && installments.every((installment) => isPaid(installment.date));
+  // The switch only means something while the plan has a payment before
+  // today; with none it is not shown and not sent.
+  const postsPast = postPast && hasPaidRows;
+  // A row the verdict cards do not list: a past payment, unless it is posted
+  // into today's pay period, where the verdict judges it (evaluateAffordRequest).
+  const todayPeriodKey = todayDate ? periodForDate(todayDate).key : null;
+  const isUnjudged = (date: Date) => isPaid(date) && !(postsPast && periodForDate(date).key === todayPeriodKey);
+  const hasUnjudgedRows = installments.some((installment) => isUnjudged(installment.date));
   const installmentsTotal = round2(amount * count);
   const roundingDifference = round2(installmentsTotal - total);
   const account = accounts.find((option) => option.id === accountId) ?? null;
@@ -101,6 +115,7 @@ export function AffordCalculator({
     accountId,
     totalAmount: total,
     installments: count,
+    pastInstallments: postsPast ? ("post" as const) : ("paid" as const),
   };
   const signature = JSON.stringify(payload);
   const stale = evaluated !== null && evaluated.signature !== signature;
@@ -119,22 +134,31 @@ export function AffordCalculator({
     setFirstDate(today);
     setEvaluated(null);
     setAcknowledged(false);
+    setPostPast(false);
     setError(null);
   }
 
-  function evaluate() {
+  function evaluate(request: typeof payload = payload) {
+    const requestSignature = JSON.stringify(request);
     setError(null);
     setRecordedName(null);
     setAcknowledged(false);
     startEvaluating(async () => {
-      const result = await evaluateAffordAction({ ...payload, acknowledged: false });
+      const result = await evaluateAffordAction({ ...request, acknowledged: false });
       if (!result.ok) {
         setEvaluated(null);
         setError(result.error);
         return;
       }
-      setEvaluated({ signature, verdict: result.verdict, recorded: result.recorded });
+      setEvaluated({ signature: requestSignature, verdict: result.verdict, recorded: result.recorded });
     });
+  }
+
+  // Flipping the switch re-runs the check: a payment it posts into today's
+  // pay period is judged there, and what "I bought this" records changes.
+  function choosePostPast(value: boolean) {
+    setPostPast(value);
+    evaluate({ ...payload, pastInstallments: value && hasPaidRows ? "post" : "paid" });
   }
 
   function confirm() {
@@ -266,25 +290,26 @@ export function AffordCalculator({
             {installments.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t.noScheduleYet}</p>
             ) : (
-              <ul className={cn("divide-y divide-border/70", scheduleCollapsed && !hasPaidRows && "max-sm:hidden")}>
+              <ul className={cn("divide-y divide-border/70", scheduleCollapsed && !hasUnjudgedRows && "max-sm:hidden")}>
                 {installments.map((installment) => {
                   const period = periodForDate(installment.date);
-                  const paid = isPaid(installment.date);
+                  const past = isPaid(installment.date);
+                  const paid = past && !postsPast;
                   return (
                     <li
                       key={installment.index}
                       className={cn(
                         "flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0",
-                        // The verdict cards list every payment still ahead, so
-                        // a phone with a verdict keeps only the paid ones here.
-                        scheduleCollapsed && !paid && "max-sm:hidden",
+                        // The verdict cards list every payment they judge, so a
+                        // phone with a verdict keeps only the others here.
+                        scheduleCollapsed && !isUnjudged(installment.date) && "max-sm:hidden",
                       )}
                     >
                       <div className="min-w-0">
                         <p className="text-sm">{t.paymentLabel(installment.index)}</p>
                         <p className="text-hint text-muted-foreground">
                           {formatDate(installment.date, locale)} · {formatPeriodShort(period, locale)}
-                          {paid ? ` · ${t.alreadyPaid}` : ""}
+                          {paid ? ` · ${t.alreadyPaid}` : past ? ` · ${t.postsWhenRecorded}` : ""}
                         </p>
                       </div>
                       <span className={cn("figure text-sm", paid && "text-muted-foreground")}>
@@ -318,7 +343,7 @@ export function AffordCalculator({
             ) : null}
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-              <Button type="button" onClick={evaluate} disabled={!canEvaluate || evaluating}>
+              <Button type="button" onClick={() => evaluate()} disabled={!canEvaluate || evaluating}>
                 {evaluating ? t.checking : t.checkAffordability}
               </Button>
             </div>
@@ -326,6 +351,22 @@ export function AffordCalculator({
               <p className="text-sm text-destructive" role="alert">
                 {error}
               </p>
+            ) : null}
+            {/* Every payment is before today: with the switch off there is no
+                verdict to record from, so the refusal above carries the
+                switch the Record card otherwise holds. */}
+            {!evaluated && allPaidRows && (error !== null || postsPast) ? (
+              <div className="grid gap-1.5" data-past-installments>
+                <label className="flex items-center gap-2.5 text-sm max-sm:min-h-11">
+                  <Switch
+                    checked={postsPast}
+                    disabled={evaluating || !canEvaluate}
+                    onCheckedChange={choosePostPast}
+                  />
+                  {recurringT.postPastLabel}
+                </label>
+                <p className="text-xs text-muted-foreground">{recurringT.postPastHint}</p>
+              </div>
             ) : null}
           </CardContent>
         </Card>
@@ -343,6 +384,8 @@ export function AffordCalculator({
             onConfirm={confirm}
             onDiscard={resetAll}
             confirming={confirming}
+            postPast={postsPast}
+            onPostPastChange={choosePostPast}
             error={error}
             locale={locale}
           />

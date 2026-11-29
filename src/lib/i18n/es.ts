@@ -1122,8 +1122,13 @@ export const es = {
     accountNoLongerActive: "Esa cuenta ya no está activa",
     acknowledgeFirst: "Reconoce el faltante antes de registrar la compra",
     alreadyPaid: "Ya pagado",
+    postsWhenRecorded: "Se contabiliza al registrarla",
     allInstallmentsPaid:
-      "Todos los pagos de este plan tienen fecha anterior a hoy, así que cuentan como ya pagados. No queda nada por revisar ni registrar.",
+      "Todos los pagos de este plan tienen fecha anterior a hoy, así que cuentan como ya pagados. No queda nada por revisar ni registrar: activa abajo registrarlos si faltan en tus cuentas.",
+    postPastNote: (count: number, first: string, last: string, capped: boolean) =>
+      `Al registrarla se contabiliza${count === 1 ? ` el cobro del ${first}` : `n ${count} cobros del ${first} al ${last}`} de inmediato${capped ? "; el resto sigue en las siguientes ejecuciones" : ""}.`,
+    nothingAheadToCheck:
+      "Todos los pagos caen en períodos de pago que ya terminaron, así que no queda ningún período por delante con el que compararla.",
     frequencyAdverb: {
       WEEKLY: "cada semana",
       BIWEEKLY: "cada 2 semanas",

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -284,6 +285,8 @@ function RecordCard({
   onDiscard,
   confirming,
   canConfirm,
+  postPast,
+  onPostPastChange,
   error,
   locale,
   t,
@@ -299,11 +302,15 @@ function RecordCard({
   onDiscard: () => void;
   confirming: boolean;
   canConfirm: boolean;
+  /** The Recurring form's choice for payments dated before today (D46): off counts them as already paid, on posts them. */
+  postPast: boolean;
+  onPostPastChange: (value: boolean) => void;
   error: string | null;
   locale: Locale;
   t: ReturnType<typeof getDictionary>["afford"];
 }) {
   const phone = variant === "phone";
+  const recurringT = getDictionary(locale).recurring;
   const checkboxId = phone ? "afford-acknowledge-phone" : "afford-acknowledge";
   const acknowledgement = (
     <div className="flex items-start gap-2.5">
@@ -340,9 +347,36 @@ function RecordCard({
             formatDate(recorded.firstDate, locale),
             recorded.paidCount,
           )}
+          {recorded.postsNow
+            ? ` ${t.postPastNote(
+                recorded.postsNow.count,
+                formatDate(recorded.postsNow.first, locale),
+                formatDate(recorded.postsNow.last, locale),
+                recorded.postsNow.capped,
+              )}`
+            : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {/* The Recurring form's switch and words (D46), shown whenever the
+            plan has payments dated before today. Off, the note above says
+            they count as already paid; on, it says what posting charges at
+            once. Flipping it re-runs the check, since a payment it posts into
+            today's pay period is judged there. */}
+        {recorded.pastCount > 0 ? (
+          <div className="grid gap-1.5" data-past-installments>
+            <label className="flex items-center gap-2.5 text-sm max-sm:min-h-11">
+              <Switch
+                checked={postPast}
+                disabled={confirming}
+                onCheckedChange={onPostPastChange}
+              />
+              {recurringT.postPastLabel}
+            </label>
+            <p className="text-xs text-muted-foreground">{recurringT.postPastHint}</p>
+          </div>
+        ) : null}
+
         {/* Same control and sibling Checkbox + Label arrangement as the
             payday check-in's zero-buffer acknowledgement: a statement being
             made, which unlocks the button below. On a phone it arrives with
@@ -383,6 +417,8 @@ export function AffordResults({
   onConfirm,
   onDiscard,
   confirming,
+  postPast,
+  onPostPastChange,
   error,
   locale,
 }: {
@@ -396,6 +432,8 @@ export function AffordResults({
   onConfirm: () => void;
   onDiscard: () => void;
   confirming: boolean;
+  postPast: boolean;
+  onPostPastChange: (value: boolean) => void;
   error: string | null;
   locale: Locale;
 }) {
@@ -441,6 +479,8 @@ export function AffordResults({
     onDiscard,
     confirming,
     canConfirm,
+    postPast,
+    onPostPastChange,
     error,
     locale,
     t,
@@ -456,6 +496,29 @@ export function AffordResults({
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     verdictRef.current?.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
   }, [verdict]);
+
+  // Every payment posted into a pay period that has ended (pastInstallments
+  // "post"): no period is left to judge, so there is no verdict, table or
+  // projection to show - only the plan and what recording it posts.
+  if (verdict.periods.length === 0) {
+    return (
+      <div className="space-y-5">
+        <div
+          ref={verdictRef}
+          className="max-sm:scroll-mt-[calc(3.5rem+1px+1rem)] max-sm:scroll-mb-[calc(50px+env(safe-area-inset-bottom)+1rem)]"
+        >
+          <Alert aria-live="polite">
+            <AlertDescription>
+              <p>{t.nothingAheadToCheck}</p>
+              {stale ? <p className="text-[var(--warning)]">{t.resultsStale}</p> : null}
+            </AlertDescription>
+          </Alert>
+          <RecordCard {...recordProps} variant="phone" className="mt-5 sm:hidden" />
+        </div>
+        <RecordCard {...recordProps} variant="desktop" className="max-sm:hidden" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
