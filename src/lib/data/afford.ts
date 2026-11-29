@@ -94,6 +94,7 @@ import {
   type EstimatedGoalFunding,
   type PeriodProjection,
   type ProjectedGoalPlan,
+  type ScheduledPayment,
 } from "@/lib/afford";
 import { remainingInstallments, type AffordTrackedItem } from "@/lib/afford-tracking";
 import { getSettings } from "@/lib/auth";
@@ -261,6 +262,8 @@ interface ScheduledCommitments {
   goals: number;
   /** A CONFIRMED check-in exists for the period, so its goal funding (GOAL rows, or none) is in the figures above and is the real thing - nothing is to be estimated for it. */
   confirmed: boolean;
+  /** Each occurrence and GOAL row `byAccount` and `total` were summed from, as it was counted - the list the results page's breakdown expands to. */
+  lines: ScheduledPayment[];
 }
 
 /**
@@ -308,7 +311,7 @@ async function loadScheduledCommitments(
   const result = new Map<string, ScheduledCommitments>(
     periods.map((period) => [
       period.key,
-      { byAccount: new Map<string, number>(), total: 0, contributions: 0, goals: 0, confirmed: false },
+      { byAccount: new Map<string, number>(), total: 0, contributions: 0, goals: 0, confirmed: false, lines: [] as ScheduledPayment[] },
     ]),
   );
   if (periods.length === 0) return result;
@@ -340,7 +343,7 @@ async function loadScheduledCommitments(
         period: true,
         allocations: {
           where: { type: "GOAL" },
-          select: { plannedAmount: true, currency: true, accountId: true },
+          select: { plannedAmount: true, currency: true, accountId: true, goal: { select: { name: true } } },
         },
       },
     }),
@@ -353,6 +356,15 @@ async function loadScheduledCommitments(
     for (const occurrence of whole(occurrences)) {
       const cost = wholeAmount(occurrence);
       add(bucket, cost, occurrence.currency, occurrence.accountId);
+      bucket.lines.push({
+        name: occurrence.name,
+        date: occurrence.dueDate,
+        amount: round2(cost),
+        currency: occurrence.currency,
+        accountId: occurrence.accountId,
+        kind: occurrence.kind === "CONTRIBUTION" ? "contribution" : "payment",
+        estimated: false,
+      });
       if (occurrence.kind === "CONTRIBUTION") {
         bucket.contributions += convert(cost, occurrence.currency, context.displayCurrency, context.rates);
       }
@@ -364,6 +376,15 @@ async function loadScheduledCommitments(
     bucket.confirmed = true;
     for (const allocation of checkin.allocations) {
       add(bucket, num(allocation.plannedAmount), allocation.currency, allocation.accountId);
+      bucket.lines.push({
+        name: allocation.goal?.name ?? null,
+        date: null,
+        amount: round2(num(allocation.plannedAmount)),
+        currency: allocation.currency,
+        accountId: allocation.accountId,
+        kind: "goal",
+        estimated: false,
+      });
       bucket.goals += convert(num(allocation.plannedAmount), allocation.currency, context.displayCurrency, context.rates);
     }
   }
@@ -785,6 +806,7 @@ export async function projectPeriods(
       essentialFixedBasis: essential.basis,
       estimatedGoals,
       goalPlans: projectedGoalPlans,
+      scheduled: commitments?.lines ?? [],
       // The comparable periods actually walked for this projection - `incomes`
       // is built by mapping over the (possibly boundary-filtered) `history`
       // array above, so this is HISTORY_PERIODS unless "count history

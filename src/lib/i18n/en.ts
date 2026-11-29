@@ -959,6 +959,8 @@ export const en = {
       `Re-checked today: ${account} would end that period below its protected buffer. Advisory only - nothing is blocked.`,
     shortByFlexibleHint:
       "Re-checked today: that period's available-for-flexible figure would go into deficit. Advisory only - nothing is blocked.",
+    viabilityBreakdownTitle: (name: string, period: string) => `${name} in ${period}`,
+    viabilityBreakdownOpen: (name: string) => `How ${name} was checked`,
     suggestionsTitle: "Looks recurring",
     suggestionsDescription: (count: number) =>
       count === 1
@@ -1062,6 +1064,34 @@ export const en = {
     summaryAccountBuffer: (amount: string) => `Buffer kept there: ${amount}`,
     summaryTightest: (period: string, amount: string) =>
       `Tightest period: ${period}, with ${amount} above the buffer after its payment.`,
+    breakdownCheckedAccount: (account: string) => `Checked on ${account}`,
+    breakdownCheckedAll: "Checked across all accounts",
+    breakdownIncome: "Income expected",
+    breakdownIncomeConfirmed: "confirmed at check-in",
+    breakdownIncomeAverage: "average of past pay periods",
+    breakdownIncomeNone: "no income in past pay periods",
+    breakdownCarryover: "Carryover from the last period",
+    breakdownScheduled: (count: number) => `Payments already scheduled (${count})`,
+    breakdownScheduledShow: "Show the list",
+    breakdownScheduledHide: "Hide the list",
+    breakdownScheduledNone: "Nothing else is scheduled in this period.",
+    breakdownGoal: (goal: string | null) => (goal ? `Set aside for ${goal}` : "Set aside for goals"),
+    breakdownEstimated: "estimated",
+    breakdownEssential: "Essential fixed spending",
+    breakdownPurchase: "This purchase",
+    breakdownBuffer: "Protected buffer",
+    breakdownCap: "Below zero before the pay",
+    breakdownLeft: "Left to spend",
+    breakdownLeftBeforeAfter: "before → after",
+    breakdownFits: (amount: string) => `Fits - ${amount} to spare`,
+    breakdownShort: (amount: string) => `Short by ${amount}`,
+    breakdownOtherAccount: (account: string, amount: string, passes: boolean) =>
+      passes ? `${account} alone: ${amount} above its buffer` : `${account} alone: ${amount} below its buffer`,
+    breakdownOtherAll: (amount: string, passes: boolean) =>
+      passes ? `All accounts: ${amount} left` : `All accounts: ${amount} short`,
+    breakdownCurrencyNote: (currency: string) => `In ${currency}, the account's own currency.`,
+    showMath: "Show the math",
+    hideMath: "Hide the math",
     columnPayment: "Payment",
     columnDate: "Date",
     columnPeriod: "Pay period",

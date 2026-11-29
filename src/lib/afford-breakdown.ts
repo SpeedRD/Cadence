@@ -1,0 +1,219 @@
+/**
+ * One pay period's Afford checks as a short sum - income, what is already
+ * scheduled, the purchase, the protected buffer, and what is left - for the
+ * results page and the From Afford badge on the Recurring page.
+ *
+ * Every figure is read from the period's verdict (evaluateAffordability in
+ * src/lib/afford.ts); nothing is computed a second way. The lines are the
+ * check's own terms, so they add up to its figure exactly:
+ *
+ *   account   income - committed - essentialFixed - buffer = headroomBefore,
+ *             less the installment = headroomAfter (the account's currency)
+ *   flexible  income + carryover - committed - essentialFixed - buffer - cap
+ *             = availableBefore (K4), less the installment = availableAfter
+ *             (the display currency)
+ *
+ * A line that is 0 and not one of the always-shown four (income, scheduled,
+ * buffer, purchase) is left out: essential fixed spending, carryover and the
+ * reconciliation cap appear only when they take part.
+ */
+import { convert, type RateTable } from "@/lib/currency";
+import { round2 } from "@/lib/money";
+import type { PeriodInfo } from "@/lib/period";
+
+import type { AffordVerdict, PeriodVerdict, ScheduledPayment } from "@/lib/afford";
+
+export type BreakdownCheck = "account" | "flexible";
+
+export type BreakdownLineKey = "income" | "carryover" | "scheduled" | "essential" | "purchase" | "buffer" | "cap";
+
+export interface BreakdownLine {
+  key: BreakdownLineKey;
+  /** +1 adds to what is left, -1 takes from it. */
+  sign: 1 | -1;
+  /** Never negative; `sign` carries the direction. */
+  amount: number;
+}
+
+export interface CheckBreakdown {
+  check: BreakdownCheck;
+  /** The check's own currency: the paying account's for "account", the display currency for "flexible". */
+  currency: string;
+  /** The paying account's name (both checks carry it, so the other-check line can name it). */
+  accountName: string;
+  /** The period's check-in is confirmed: income is the paycheck it recorded, the buffer the one it kept. */
+  confirmed: boolean;
+  /** Where the account's income came from (AccountCheck.basis); the flexible check reads it only through `confirmed`. */
+  incomeBasis: "average" | "none" | "confirmed";
+  /** Top to bottom, in the order the sum is read. */
+  lines: BreakdownLine[];
+  /** What the "scheduled" line expands to, in each charge's own currency. */
+  scheduled: ScheduledPayment[];
+  /** What is left before the purchase's payments in the period (headroomBefore / availableBefore). */
+  before: number;
+  /** ... and after them (headroomAfter / availableAfter): the sum of `lines`. */
+  after: number;
+  passes: boolean;
+  shortfall: number;
+}
+
+export interface PeriodBreakdown {
+  key: string;
+  period: PeriodInfo;
+  /** The check that decides the period's verdict, shown as the sum. */
+  deciding: CheckBreakdown;
+  /** The other check, shown as one line under it. */
+  other: CheckBreakdown;
+}
+
+/** The signed sum of `lines`, to the cent - what the harness compares with the check's own figure. */
+export function breakdownTotal(lines: readonly BreakdownLine[]): number {
+  return round2(lines.reduce((sum, line) => sum + line.sign * line.amount, 0));
+}
+
+/**
+ * Options for a plan that is already recorded (the From Afford re-check):
+ * its payments in the period are then among what is scheduled, not a
+ * purchase being considered, so they join the scheduled line (and its list,
+ * under `planName`) and no purchase line is shown. `before` is then the
+ * figure with them in, the same as `after`.
+ */
+export interface BreakdownOptions {
+  recorded?: { planName: string; currency: string };
+}
+
+/** One check of `period` as a sum. */
+export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, options: BreakdownOptions = {}): CheckBreakdown {
+  const { account, flexible } = period;
+  const recorded = options.recorded;
+  const own: ScheduledPayment[] =
+    check === "account"
+      ? period.scheduled.filter((payment) => payment.accountId === account.accountId)
+      : [...period.scheduled];
+  if (check === "account" && account.estimatedGoalFunding > 0) {
+    own.push({ name: null, date: null, amount: account.estimatedGoalFunding, currency: account.currency, accountId: account.accountId, kind: "goal", estimated: true });
+  }
+  if (check === "flexible") {
+    for (const goal of period.estimatedGoals) {
+      own.push({ name: goal.name, date: null, amount: goal.amount, currency: flexible.currency, accountId: null, kind: "goal", estimated: true });
+    }
+  }
+  if (recorded) {
+    for (const installment of period.installments) {
+      own.push({ name: recorded.planName, date: installment.date, amount: installment.amount, currency: recorded.currency, accountId: account.accountId, kind: "payment", estimated: false });
+    }
+  }
+  own.sort((a, b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
+
+  const figures =
+    check === "account"
+      ? {
+          currency: account.currency,
+          income: account.income,
+          carryover: 0,
+          committed: account.committed,
+          essential: account.essentialFixed,
+          buffer: account.buffer,
+          cap: 0,
+          installment: account.installment,
+          before: account.headroomBefore,
+          after: account.headroomAfter,
+          passes: account.passes,
+          shortfall: account.shortfall,
+        }
+      : {
+          currency: flexible.currency,
+          income: flexible.income,
+          carryover: flexible.carryover,
+          committed: flexible.committed,
+          essential: flexible.essentialFixed,
+          buffer: flexible.buffer,
+          cap: Math.max(0, flexible.cap),
+          installment: flexible.installment,
+          before: flexible.availableBefore,
+          after: flexible.availableAfter,
+          passes: flexible.passes,
+          shortfall: flexible.shortfall,
+        };
+
+  const lines: BreakdownLine[] = [{ key: "income", sign: 1, amount: figures.income }];
+  if (figures.carryover !== 0) lines.push({ key: "carryover", sign: figures.carryover > 0 ? 1 : -1, amount: Math.abs(figures.carryover) });
+  lines.push({ key: "scheduled", sign: -1, amount: recorded ? round2(figures.committed + figures.installment) : figures.committed });
+  if (figures.essential !== 0) lines.push({ key: "essential", sign: -1, amount: figures.essential });
+  if (!recorded) lines.push({ key: "purchase", sign: -1, amount: figures.installment });
+  lines.push({ key: "buffer", sign: -1, amount: figures.buffer });
+  if (figures.cap > 0) lines.push({ key: "cap", sign: -1, amount: figures.cap });
+
+  return {
+    check,
+    currency: figures.currency,
+    accountName: account.name,
+    confirmed: period.confirmed,
+    incomeBasis: account.basis,
+    lines,
+    scheduled: own,
+    before: recorded ? figures.after : figures.before,
+    after: figures.after,
+    passes: figures.passes,
+    shortfall: figures.shortfall,
+  };
+}
+
+/**
+ * Which check decides the period's verdict: the one that fails; when both
+ * do, the one short by more (compared in the display currency, as the
+ * summary's shortfall is); when neither does, the one with less to spare
+ * after the purchase. Ties go to the account.
+ */
+export function decidingCheck(period: PeriodVerdict, rates: RateTable): BreakdownCheck {
+  const { account, flexible } = period;
+  if (!account.passes && flexible.passes) return "account";
+  if (account.passes && !flexible.passes) return "flexible";
+  const accountAfter = convert(account.headroomAfter, account.currency, flexible.currency, rates);
+  return flexible.availableAfter < accountAfter ? "flexible" : "account";
+}
+
+/** Both checks of `period` as sums, the deciding one first (`check` overrides the choice, so a badge's breakdown shows the check the badge reports). */
+export function periodBreakdown(
+  period: Omit<PeriodVerdict, "breakdown">,
+  rates: RateTable,
+  check?: BreakdownCheck,
+  options: BreakdownOptions = {},
+): PeriodBreakdown {
+  const full = period as PeriodVerdict;
+  const deciding = check ?? decidingCheck(full, rates);
+  return {
+    key: period.key,
+    period: period.period,
+    deciding: checkBreakdown(full, deciding, options),
+    other: checkBreakdown(full, deciding === "account" ? "flexible" : "account", options),
+  };
+}
+
+/**
+ * The breakdown behind a recorded plan's badge on the Recurring page, from
+ * the re-check's own verdict: the period and check the badge reports
+ * (summarizeAffordViability - the first failing period, the account check
+ * when it fails there, else all accounts), or, while the plan is on track,
+ * the period with the least to spare by its deciding check, compared in the
+ * display currency. The plan's payments count among what is scheduled.
+ */
+export function recordedPlanBreakdown(
+  verdict: Pick<AffordVerdict, "periods" | "failing" | "currency">,
+  planName: string,
+  rates: RateTable,
+): PeriodBreakdown | null {
+  const options: BreakdownOptions = { recorded: { planName, currency: verdict.currency } };
+  const failing = verdict.failing[0];
+  if (failing) return periodBreakdown(failing, rates, failing.account.passes ? "flexible" : "account", options);
+  let tightest: { period: PeriodVerdict; margin: number } | null = null;
+  for (const period of verdict.periods) {
+    const check = decidingCheck(period, rates);
+    const margin =
+      check === "account"
+        ? convert(period.account.headroomAfter, period.account.currency, period.flexible.currency, rates)
+        : period.flexible.availableAfter;
+    if (!tightest || margin < tightest.margin) tightest = { period, margin };
+  }
+  return tightest ? periodBreakdown(tightest.period, rates, undefined, options) : null;
+}

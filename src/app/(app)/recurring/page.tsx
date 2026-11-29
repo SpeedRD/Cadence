@@ -22,6 +22,7 @@ import {
 } from "@/lib/afford-tracking";
 import { formatMoney } from "@/lib/currency";
 import { getAffordRechecks } from "@/lib/data/afford";
+import { recordedPlanBreakdown, type PeriodBreakdown } from "@/lib/afford-breakdown";
 import { getAppContext } from "@/lib/data/context";
 import { listRecurringItems } from "@/lib/data/recurring";
 import { findRecurringSuggestions } from "@/lib/data/recurring-suggestions";
@@ -61,6 +62,14 @@ export default async function RecurringPage() {
   // simply shows none.
   const viability: Record<string, AffordViability> = Object.fromEntries(
     rechecks.map((tracked) => [tracked.itemId, summarizeAffordViability(tracked.verdict)]),
+  );
+  // What each badge opens: the re-check's own figures for the period (and
+  // check) the badge reports, as a short sum.
+  const breakdowns: Record<string, PeriodBreakdown> = Object.fromEntries(
+    rechecks.flatMap((tracked) => {
+      const breakdown = recordedPlanBreakdown(tracked.verdict, tracked.name, context.rates);
+      return breakdown ? [[tracked.itemId, breakdown]] : [];
+    }),
   );
   const activeFromAfford = data.fromAfford.filter((row) => row.active).length;
 
@@ -243,6 +252,7 @@ export default async function RecurringPage() {
               today={context.today}
               locale={context.language}
               viability={viability}
+              breakdowns={breakdowns}
             />
           )}
         </CardContent>

@@ -42,6 +42,7 @@ import type { PeriodBudget } from "@/lib/budget-spending";
 import type { GoalFundingDraw } from "@/lib/payday";
 import { daysRemainingInPeriod, periodForDate, type PeriodInfo } from "@/lib/period";
 import { advanceDate } from "@/lib/recurring";
+import { periodBreakdown, type PeriodBreakdown } from "@/lib/afford-breakdown";
 
 import type { RecurringFrequency } from "@/generated/prisma/enums";
 
@@ -131,6 +132,26 @@ export function splitPaidInstallments(
  * Only ever present on a period with no confirmed check-in, and only for a
  * goal the accounts' projected room let something be set aside for.
  */
+/**
+ * One charge the period already owes, as projectPeriods counted it into
+ * `committed` (src/lib/data/afford.ts, loadScheduledCommitments): an
+ * occurrence of a recurring item at what it costs the plan (wholeAmount), or
+ * a confirmed check-in's GOAL row (no date). In the charge's own currency.
+ * The breakdown under each period lists these; nothing sums them a second
+ * time.
+ */
+export interface ScheduledPayment {
+  /** The item's name, or the goal's; null for a goal row whose goal is gone. */
+  name: string | null;
+  date: Date | null;
+  amount: number;
+  currency: string;
+  accountId: string | null;
+  kind: "payment" | "contribution" | "goal";
+  /** An estimated goal contribution (a period with no confirmed check-in), not a scheduled charge. */
+  estimated: boolean;
+}
+
 export interface EstimatedGoalFunding {
   goalId: string;
   name: string;
@@ -294,6 +315,8 @@ export interface PeriodProjection {
    * dated goal to save for. Not read by the checks or the results page.
    */
   goalPlans: ProjectedGoalPlan[];
+  /** The charges behind `committed`, one per occurrence or GOAL row (ScheduledPayment). Absent reads as none. */
+  scheduled?: ScheduledPayment[];
   /**
    * How many comparable periods were looked at - up to HISTORY_PERIODS, fewer
    * when Settings' "count history from" date drops some of them (see
@@ -370,7 +393,11 @@ export interface PeriodVerdict {
   essentialFixedBasis: EssentialFixedBasis;
   /** PeriodProjection.historyPeriods as projected. */
   historyPeriods: number;
+  /** PeriodProjection.scheduled as projected: the charges behind both checks' `committed`. */
+  scheduled: ScheduledPayment[];
   passes: boolean;
+  /** The period's two checks as a short sum (src/lib/afford-breakdown.ts), the deciding one first. */
+  breakdown: PeriodBreakdown;
 }
 
 /**
@@ -465,7 +492,7 @@ export function evaluateAffordability(input: {
   const totals = installmentTotalsByPeriod(installments);
   const keys = [...totals.keys()].sort();
 
-  const periods: PeriodVerdict[] = keys.map((key) => {
+  const periods: PeriodVerdict[] = keys.map((key): Omit<PeriodVerdict, "breakdown"> => {
     const projection = projections.get(key);
     if (!projection) throw new Error(`No projection for period ${key}`);
     const installmentTotal = totals.get(key) ?? 0;
@@ -538,9 +565,10 @@ export function evaluateAffordability(input: {
       estimatedGoals: projection.estimatedGoals,
       essentialFixedBasis: projection.essentialFixedBasis,
       historyPeriods: projection.historyPeriods,
+      scheduled: projection.scheduled ?? [],
       passes: account.passes && flexible.passes,
     };
-  });
+  }).map((period) => ({ ...period, breakdown: periodBreakdown(period, rates) }));
 
   const failing = periods.filter((period) => !period.passes);
   return {

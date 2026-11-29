@@ -19673,6 +19673,231 @@ async function main() {
     }
   }
 
+  console.log("\n== Afford's period breakdown: the lines add up to the check that decides each period ==");
+  {
+    // Fictional figures only. Display DOP; rates USD 1 / DOP 60. Buffer 10%
+    // with a 2,000 DOP floor. Today is Mar 20, 2029 (Mar 16-31). Three
+    // accounts paid in the second half of every month from Sep 2028:
+    // `Verify Break Main` (DOP) 40,000, with a 30,000 rent on the 25th;
+    // `Verify Break Dollar` (USD) 500, with a USD 20 charge on the 26th;
+    // `Verify Break Side` (DOP) 3,000, with a 9,000 car payment on the 27th.
+    // Mar 16-31: Main 40,000 - 30,000 - 4,000 = 6,000 above its buffer;
+    // Dollar 500 - 20 - 50 = USD 430; all accounts 73,000 - 40,200 - 9,000
+    // = 23,800 available. Every other active item is paused, every open goal
+    // parked, every other active account archived and every essential
+    // category unmarked meanwhile, all restored in the finally.
+    const bAfford = await import("../src/lib/data/afford");
+    const bPayday = await import("../src/lib/data/payday");
+    const bBreak = (await import("../src/lib/afford-breakdown")) as unknown as Record<string, unknown>;
+    const { summarizeAffordViability: bViability } = await import("../src/lib/afford-tracking");
+    const { getDictionary: bDictionary } = await import("../src/lib/i18n");
+    const { formatMoney: bMoney } = await import("../src/lib/currency");
+    type BLine = { key: string; sign: 1 | -1; amount: number };
+    type BCheck = { check: "account" | "flexible"; currency: string; lines: BLine[]; scheduled: { name: string | null; amount: number; currency: string; kind: string; estimated: boolean }[]; before: number; after: number; passes: boolean; shortfall: number };
+    type BPeriod = { key: string; deciding: BCheck; other: BCheck };
+    type BVerdictPeriod = import("../src/lib/afford").PeriodVerdict;
+    const total = (lines: BLine[]) => round2(lines.reduce((sum, line) => sum + line.sign * line.amount, 0));
+    const breakdownOf = (period: BVerdictPeriod): BPeriod | undefined => (period as unknown as { breakdown?: BPeriod }).breakdown;
+    const bRates: RateTable = { rates: { USD: 1, DOP: 60 }, fetchedAt: new Date(), stale: false, source: "bpd", asOf: new Date() };
+    const bToday = civilDate(2029, 3, 20);
+    const bContext = {
+      displayCurrency: "DOP" as const,
+      language: "en" as const,
+      rates: bRates,
+      today: bToday,
+      currentPeriod: periodForDate(bToday),
+      bufferPercent: 10,
+      bufferFloorAmount: 2000,
+      bufferFloorCurrency: "DOP",
+    };
+    const marB = { year: 2029, month: 3, period: "B" as const };
+    const en = bDictionary("en").afford as unknown as Record<string, (...args: unknown[]) => string>;
+    const say = (key: string, ...args: unknown[]) => (typeof en[key] === "function" ? en[key](...args).replace(/ /g, " ") : "(no such copy)");
+    const money = (amount: number, currency: string) => bMoney(amount, currency).replace(/ /g, " ");
+
+    // The proof every case runs: each check's lines add up to that check's
+    // own figure, before and after the purchase, and the breakdown's verdict
+    // is the period's.
+    const proveAdds = (label: string, period: BVerdictPeriod) => {
+      const breakdown = breakdownOf(period);
+      if (!breakdown) {
+        check(`${label}: the period carries a breakdown`, false);
+        return;
+      }
+      for (const side of [breakdown.deciding, breakdown.other]) {
+        const figures =
+          side.check === "account"
+            ? { before: period.account.headroomBefore, after: period.account.headroomAfter, passes: period.account.passes, shortfall: period.account.shortfall, currency: period.account.currency }
+            : { before: period.flexible.availableBefore, after: period.flexible.availableAfter, passes: period.flexible.passes, shortfall: period.flexible.shortfall, currency: period.flexible.currency };
+        eq(
+          `${label}: the ${side.check} check's lines (${side.lines.map((line) => `${line.sign < 0 ? "-" : "+"}${line.key} ${line.amount}`).join(" ")}) add up to its figure after the purchase, ${figures.after} ${figures.currency}`,
+          `${total(side.lines)}:${side.after}:${side.currency}`,
+          `${figures.after}:${figures.after}:${figures.currency}`,
+        );
+        eq(
+          `${label}: ... and without the purchase line to its figure before, ${figures.before}`,
+          `${total(side.lines.filter((line) => line.key !== "purchase"))}:${side.before}`,
+          `${figures.before}:${figures.before}`,
+        );
+        eq(`${label}: ... with the check's own verdict and shortfall`, `${side.passes}:${side.shortfall}`, `${figures.passes}:${figures.shortfall}`);
+      }
+      eq(`${label}: the two checks are the account's and all accounts', and the period passes exactly when both do`, `${[breakdown.deciding.check, breakdown.other.check].sort().join("+")}:${breakdown.deciding.passes && breakdown.other.passes}`, `account+flexible:${period.passes}`);
+    };
+
+    const bWipe = async () => {
+      const accounts = (await prisma.account.findMany({ where: { name: { startsWith: "Verify Break " } }, select: { id: true } })).map((a) => a.id);
+      await prisma.paydayCheckin.deleteMany({ where: { year: 2029 } });
+      await prisma.budget.deleteMany({ where: { year: 2029 } });
+      await prisma.recurringSettlement.deleteMany({ where: { transaction: { accountId: { in: accounts } } } });
+      await prisma.transaction.deleteMany({ where: { accountId: { in: accounts } } });
+      await prisma.recurringItem.deleteMany({ where: { name: { startsWith: "Verify Break " } } });
+      await prisma.account.deleteMany({ where: { id: { in: accounts } } });
+      await prisma.category.deleteMany({ where: { name: { startsWith: "Verify Break " } } });
+    };
+    if ((await prisma.paydayCheckin.count({ where: { year: 2029 } })) > 0) {
+      throw new Error("Afford breakdown: a 2029 check-in is left over from an earlier section");
+    }
+    const pausedForBreak = (await prisma.recurringItem.findMany({ where: { active: true }, select: { id: true } })).map((row) => row.id);
+    const parkedGoalsForBreak = (await prisma.goal.findMany({ where: { achievedAt: null }, select: { id: true } })).map((row) => row.id);
+    const archivedForBreak = (await prisma.account.findMany({ where: { status: "ACTIVE" }, select: { id: true } })).map((row) => row.id);
+    const essentialForBreak = (await prisma.category.findMany({ where: { isEssentialFixed: true }, select: { id: true } })).map((row) => row.id);
+    await prisma.recurringItem.updateMany({ where: { id: { in: pausedForBreak } }, data: { active: false } });
+    await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForBreak } }, data: { achievedAt: civilDate(2000, 1, 1) } });
+    await prisma.account.updateMany({ where: { id: { in: archivedForBreak } }, data: { status: "ARCHIVED" } });
+    await prisma.category.updateMany({ where: { id: { in: essentialForBreak } }, data: { isEssentialFixed: false } });
+    try {
+      const main = await prisma.account.create({ data: { name: "Verify Break Main", currency: "DOP", type: "CHECKING" } });
+      const dollar = await prisma.account.create({ data: { name: "Verify Break Dollar", currency: "USD", type: "CHECKING" } });
+      const side = await prisma.account.create({ data: { name: "Verify Break Side", currency: "DOP", type: "CHECKING" } });
+      for (const [year, month] of [[2028, 9], [2028, 10], [2028, 11], [2028, 12], [2029, 1], [2029, 2]]) {
+        await prisma.transaction.create({ data: { date: civilDate(year, month, 20), amount: 40000, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify Break pay", source: "MANUAL" } });
+        await prisma.transaction.create({ data: { date: civilDate(year, month, 21), amount: 500, currency: "USD", type: "INCOME", accountId: dollar.id, note: "Verify Break pay", source: "MANUAL" } });
+        await prisma.transaction.create({ data: { date: civilDate(year, month, 22), amount: 3000, currency: "DOP", type: "INCOME", accountId: side.id, note: "Verify Break pay", source: "MANUAL" } });
+      }
+      await prisma.recurringItem.create({ data: { name: "Verify Break Rent", amount: 30000, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2029, 3, 25), anchorDay: 25, accountId: main.id } });
+      await prisma.recurringItem.create({ data: { name: "Verify Break Stream", amount: 20, currency: "USD", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2029, 3, 26), anchorDay: 26, accountId: dollar.id } });
+      await prisma.recurringItem.create({ data: { name: "Verify Break Car", amount: 9000, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2029, 3, 27), anchorDay: 27, accountId: side.id } });
+      const evaluate = async (accountId: string, currency: "DOP" | "USD", amount: number) => {
+        const result = await bAfford.evaluateAffordRequest(
+          { name: "Verify Break purchase", currency, frequency: "MONTHLY", firstDate: civilDate(2029, 3, 28), accountId, totalAmount: amount, installments: 1, acknowledged: false },
+          bContext,
+        );
+        if (!result.ok) throw new Error(`Afford breakdown: evaluation refused: ${result.reason}`);
+        return result.verdict;
+      };
+
+      console.log("-- fits: USD 100 from the dollar account; all accounts has less to spare, so it decides --");
+      {
+        const verdict = await evaluate(dollar.id, "USD", 100);
+        const period = verdict.periods[0];
+        proveAdds("fits", period);
+        const b = breakdownOf(period);
+        eq("fits: viable, decided by all accounts (17,800 left vs the dollar account's USD 330, about 19,800)", `${verdict.viable}:${b?.deciding.check}:${b?.deciding.after}:${b?.other.after}:${b?.other.currency}`, "true:flexible:17800:330:USD");
+        eq("fits: the lines read income 73,000, scheduled 40,200 (3 payments), this purchase 6,000, buffer 9,000", JSON.stringify(b?.deciding.lines.map((line) => [line.key, line.amount])), JSON.stringify([["income", 73000], ["scheduled", 40200], ["purchase", 6000], ["buffer", 9000]]));
+        eq("fits: the scheduled list is the three payments, in their own currencies", JSON.stringify(b?.deciding.scheduled.map((p) => `${p.name}:${p.amount}:${p.currency}`)), JSON.stringify(["Verify Break Rent:30000:DOP", "Verify Break Stream:20:USD", "Verify Break Car:9000:DOP"]));
+        eq("fits: the result reads 'Fits - DOP 17,800.00 to spare'; the other line names the account", `${say("breakdownFits", money(b?.deciding.after ?? NaN, "DOP"))} | ${say("breakdownOtherAccount", "Verify Break Dollar", money(b?.other.after ?? NaN, "USD"), true)}`, "Fits - DOP 17,800.00 to spare | Verify Break Dollar alone: $330.00 above its buffer");
+        eq("fits: the account check's own list is its one payment, summing to its scheduled line", `${b?.other.scheduled.map((p) => p.name).join(",")}:${b?.other.lines.find((line) => line.key === "scheduled")?.amount}`, "Verify Break Stream:20");
+      }
+
+      console.log("-- short on the account check: DOP 7,000 from Main (6,000 above its buffer) --");
+      {
+        const verdict = await evaluate(main.id, "DOP", 7000);
+        const period = verdict.periods[0];
+        proveAdds("account short", period);
+        const b = breakdownOf(period);
+        eq("account short: not viable, decided by Main, 1,000 short; all accounts still has 16,800", `${verdict.viable}:${b?.deciding.check}:${b?.deciding.shortfall}:${b?.other.passes}:${b?.other.after}`, "false:account:1000:true:16800");
+        eq("account short: Main's lines read 40,000 - 30,000 - 7,000 - 4,000 = -1,000", JSON.stringify(b?.deciding.lines.map((line) => [line.key, line.sign * line.amount])), JSON.stringify([["income", 40000], ["scheduled", -30000], ["purchase", -7000], ["buffer", -4000]]));
+        eq(
+          "account short: the result names the same shortfall as the existing 'Where it falls short' line",
+          `${say("breakdownShort", money(b?.deciding.shortfall ?? NaN, "DOP"))} | ${say("accountShortfall", "Mar 16-31", "Verify Break Main", money(period.account.shortfall, "DOP"))}`,
+          "Short by DOP 1,000.00 | Mar 16-31: Verify Break Main would end DOP 1,000.00 below its protected buffer.",
+        );
+        eq("account short: the badge's summary of the same verdict names the same check and amount", JSON.stringify(bViability(verdict)).includes('"check":"account"') && JSON.stringify(bViability(verdict)).includes('"shortfall":1000'), true);
+      }
+
+      console.log("-- short on the all-accounts check: USD 410 from the dollar account --");
+      {
+        const verdict = await evaluate(dollar.id, "USD", 410);
+        const period = verdict.periods[0];
+        proveAdds("all-accounts short", period);
+        const b = breakdownOf(period);
+        eq("all-accounts short: not viable, decided by all accounts (23,800 - 24,600 = -800); the dollar account keeps USD 20", `${verdict.viable}:${b?.deciding.check}:${b?.deciding.after}:${b?.other.passes}:${b?.other.after}`, "false:flexible:-800:true:20");
+        eq(
+          "all-accounts short: the result names the same shortfall as the existing line",
+          `${say("breakdownShort", money(b?.deciding.shortfall ?? NaN, "DOP"))} | ${say("flexibleShortfall", "Mar 16-31", money(period.flexible.shortfall, "DOP"))}`,
+          "Short by DOP 800.00 | Mar 16-31: the period would be DOP 800.00 short for its flexible categories.",
+        );
+      }
+
+      console.log("-- both short: DOP 30,000 from Main; the larger shortfall decides --");
+      {
+        const verdict = await evaluate(main.id, "DOP", 30000);
+        const period = verdict.periods[0];
+        proveAdds("both short", period);
+        const b = breakdownOf(period);
+        eq("both short: Main is 24,000 short, all accounts 6,200: Main decides, all accounts is the line under it", `${b?.deciding.check}:${b?.deciding.shortfall}:${b?.other.check}:${b?.other.shortfall}`, "account:24000:flexible:6200");
+        eq("both short: the line under it reads as a shortfall", say("breakdownOtherAll", money(b?.other.shortfall ?? NaN, "DOP"), false), "All accounts: DOP 6,200.00 short");
+      }
+
+      console.log("-- the From Afford re-check: the badge opens the period and check it reports --");
+      {
+        const plan = await prisma.recurringItem.create({
+          data: { name: "Verify Break Plan", amount: 7000, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2029, 3, 28), anchorDay: 28, accountId: main.id, fromAfford: true, remainingOccurrences: 1 },
+        });
+        const recheck = await bAfford.recheckAffordItem(plan.id, bContext);
+        if (!recheck.ok) throw new Error(`Afford breakdown: re-check refused: ${recheck.reason}`);
+        const viability = bViability(recheck.verdict);
+        const recorded = bBreak.recordedPlanBreakdown as ((verdict: unknown, name: string, rates: RateTable) => BPeriod | null) | undefined;
+        const b = recorded ? recorded(recheck.verdict, "Verify Break Plan", bRates) : null;
+        eq("re-check: the badge says short by 1,000 on Main in Mar 16-31, and the breakdown it opens is that period and check", `${viability.status === "short" ? `${viability.periodKey}:${viability.check}:${viability.shortfall}` : "on track"}|${b?.key}:${b?.deciding.check}:${b?.deciding.shortfall}`, "2029-03-B:account:1000|2029-03-B:account:1000");
+        eq("re-check: the plan's payment is among what is scheduled (no purchase line), and the lines add up to the re-check's own figure", `${b?.deciding.lines.map((line) => line.key).join(",")}:${b ? total(b.deciding.lines) : NaN}:${recheck.verdict.periods[0].account.headroomAfter}:${b?.deciding.scheduled.map((p) => p.name).join(",")}`, "income,scheduled,buffer:-1000:-1000:Verify Break Rent,Verify Break Plan");
+        eq("re-check: the other check adds up the same way (all accounts 16,800)", `${b ? total(b.other.lines) : NaN}:${recheck.verdict.periods[0].flexible.availableAfter}`, "16800:16800");
+        await prisma.recurringItem.update({ where: { id: plan.id }, data: { amount: 500 } });
+        const onTrack = await bAfford.recheckAffordItem(plan.id, bContext);
+        const tb = onTrack.ok && recorded ? recorded(onTrack.verdict, "Verify Break Plan", bRates) : null;
+        eq("re-check on track: the breakdown is the period's tighter check (Main, 5,500 left) and adds up", `${onTrack.ok && onTrack.verdict.viable}:${tb?.deciding.check}:${tb?.deciding.after}:${tb ? total(tb.deciding.lines) : NaN}`, "true:account:5500:5500");
+        await prisma.recurringItem.delete({ where: { id: plan.id } });
+      }
+
+      console.log("-- a confirmed check-in's period: essentials and the reconciliation cap join the sum --");
+      {
+        const essentials = await prisma.category.create({ data: { name: "Verify Break Essentials", kind: "EXPENSE", isEssentialFixed: true } });
+        const draft = await bPayday.getPaydayCheckinDraft(bContext, marB);
+        const incomes = new Map([[main.id, 40000], [dollar.id, 500], [side.id, 3000]]);
+        const confirmed = await bPayday.confirmPaydayCheckin(
+          {
+            ...marB,
+            accounts: draft.accounts
+              .filter((a) => !a.readOnly)
+              .map((a) => ({ accountId: a.accountId, reportedBalance: a.accountId === side.id ? -500 : a.expectedLedgerBalance, incomeEntered: incomes.get(a.accountId) ?? 0, incomeNote: null })),
+            goals: [],
+            essentialCategories: [{ categoryId: essentials.id, plannedAmount: 2000 }],
+            flexibleCategories: [],
+            includedCarryover: 0,
+            acknowledgedDeficit: true,
+            acknowledgedZeroBuffer: true,
+          },
+          bContext,
+        );
+        if (!confirmed.ok) throw new Error(`Afford breakdown: the Mar 16-31 check-in did not confirm: ${JSON.stringify(confirmed)}`);
+        const verdict = await evaluate(main.id, "DOP", 1000);
+        const period = verdict.periods[0];
+        proveAdds("confirmed", period);
+        const b = breakdownOf(period);
+        const all = b?.deciding.check === "flexible" ? b.deciding : b?.other;
+        eq("confirmed: the period is confirmed and the all-accounts sum carries the 2,000 essentials and the 500 cap", `${period.confirmed}:${all?.lines.map((line) => line.key).join(",")}:${all?.lines.find((line) => line.key === "essential")?.amount}:${all?.lines.find((line) => line.key === "cap")?.amount}`, "true:income,scheduled,essential,purchase,buffer,cap:2000:500");
+        const mainSide = b?.deciding.check === "account" ? b.deciding : b?.other;
+        eq("confirmed: Main's sum carries its share of the essentials (its part of the income)", `${mainSide?.lines.find((line) => line.key === "essential")?.amount}:${period.account.essentialFixed}`, `${period.account.essentialFixed}:${period.account.essentialFixed}`);
+      }
+    } finally {
+      await bWipe();
+      await prisma.recurringItem.updateMany({ where: { id: { in: pausedForBreak } }, data: { active: true } });
+      await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForBreak } }, data: { achievedAt: null } });
+      await prisma.account.updateMany({ where: { id: { in: archivedForBreak } }, data: { status: "ACTIVE" } });
+      await prisma.category.updateMany({ where: { id: { in: essentialForBreak } }, data: { isEssentialFixed: true } });
+    }
+  }
+
   console.log("\n== cleanup ==");
   // History rows any section stored through storeBpdRates during this run.
   await prisma.bpdRatePublication.deleteMany({ where: { capturedAt: { gte: harnessStartedAt } } });

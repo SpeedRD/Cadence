@@ -947,6 +947,8 @@ export const es = {
       `Revisado hoy: ${account} terminaría ese periodo por debajo de su colchón protegido. Solo orientativo: nada se bloquea.`,
     shortByFlexibleHint:
       "Revisado hoy: lo disponible para gasto flexible de ese periodo quedaría en déficit. Solo orientativo: nada se bloquea.",
+    viabilityBreakdownTitle: (name: string, period: string) => `${name} en ${period}`,
+    viabilityBreakdownOpen: (name: string) => `Cómo se revisó ${name}`,
     suggestionsTitle: "Parecen recurrentes",
     suggestionsDescription: (count: number) =>
       count === 1
@@ -1049,6 +1051,34 @@ export const es = {
     summaryAccountBuffer: (amount: string) => `Colchón que se mantiene: ${amount}`,
     summaryTightest: (period: string, amount: string) =>
       `Período más ajustado: ${period}, con ${amount} por encima del colchón después de su pago.`,
+    breakdownCheckedAccount: (account: string) => `Revisado en ${account}`,
+    breakdownCheckedAll: "Revisado con todas las cuentas",
+    breakdownIncome: "Ingreso esperado",
+    breakdownIncomeConfirmed: "confirmado en el chequeo",
+    breakdownIncomeAverage: "promedio de períodos de pago anteriores",
+    breakdownIncomeNone: "sin ingresos en períodos de pago anteriores",
+    breakdownCarryover: "Remanente del período anterior",
+    breakdownScheduled: (count: number) => `Pagos ya programados (${count})`,
+    breakdownScheduledShow: "Ver la lista",
+    breakdownScheduledHide: "Ocultar la lista",
+    breakdownScheduledNone: "No hay nada más programado en este período.",
+    breakdownGoal: (goal: string | null) => (goal ? `Apartado para ${goal}` : "Apartado para metas"),
+    breakdownEstimated: "estimado",
+    breakdownEssential: "Gastos fijos esenciales",
+    breakdownPurchase: "Esta compra",
+    breakdownBuffer: "Colchón protegido",
+    breakdownCap: "Bajo cero antes del día de cobro",
+    breakdownLeft: "Disponible para gastar",
+    breakdownLeftBeforeAfter: "antes → después",
+    breakdownFits: (amount: string) => `Alcanza - sobran ${amount}`,
+    breakdownShort: (amount: string) => `Faltan ${amount}`,
+    breakdownOtherAccount: (account: string, amount: string, passes: boolean) =>
+      passes ? `Solo ${account}: ${amount} por encima de su colchón` : `Solo ${account}: ${amount} por debajo de su colchón`,
+    breakdownOtherAll: (amount: string, passes: boolean) =>
+      passes ? `Todas las cuentas: quedan ${amount}` : `Todas las cuentas: faltan ${amount}`,
+    breakdownCurrencyNote: (currency: string) => `En ${currency}, la moneda de la cuenta.`,
+    showMath: "Ver el cálculo",
+    hideMath: "Ocultar el cálculo",
     columnPayment: "Pago",
     columnDate: "Fecha",
     columnPeriod: "Período de pago",

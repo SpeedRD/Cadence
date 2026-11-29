@@ -1,13 +1,16 @@
 "use client";
 
 import { CheckCircle2, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { Popover as PopoverPrimitive } from "radix-ui";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { PeriodBreakdownView } from "@/components/afford/period-breakdown";
 import { ConfirmDelete } from "@/components/form/confirm-delete";
 import type { Option } from "@/components/form/selects";
 import { RecurringDialog } from "@/components/recurring/recurring-dialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,47 +30,136 @@ import {
 } from "@/server/actions/recurring";
 import { cn } from "@/lib/utils";
 
+import type { PeriodBreakdown } from "@/lib/afford-breakdown";
 import type { AffordViability } from "@/lib/afford-tracking";
 import type { RecurringRow } from "@/lib/data/recurring";
+
+/** Below `sm` (the app's phone layout), tracked so the badge opens a bottom sheet there and a popover above it. */
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(width < 40rem)");
+    const update = () => setPhone(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
+}
+
+/**
+ * Opens a plan's breakdown from its badge: a popover anchored to the badge
+ * from `sm` up, the app's bottom sheet (DialogContent below `sm`) on a phone.
+ * The badge keeps its look; on a phone its hit area grows to 44px tall
+ * around it.
+ */
+function BreakdownTrigger({
+  breakdown,
+  rowName,
+  locale,
+  children,
+}: {
+  breakdown: PeriodBreakdown;
+  rowName: string;
+  locale: Locale;
+  children: ReactNode;
+}) {
+  const phone = usePhone();
+  const [open, setOpen] = useState(false);
+  const t = getDictionary(locale).recurring;
+  const title = t.viabilityBreakdownTitle(rowName, formatPeriodShort(breakdown.period, locale));
+  const trigger = (
+    <button
+      type="button"
+      aria-label={t.viabilityBreakdownOpen(rowName)}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={phone ? () => setOpen(true) : undefined}
+      className="relative cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:after:absolute max-sm:after:-inset-x-1 max-sm:after:-inset-y-[13px] max-sm:after:content-['']"
+      data-viability-trigger
+    >
+      {children}
+    </button>
+  );
+  if (phone) {
+    return (
+      <>
+        {trigger}
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+              <DialogDescription className="sr-only">{t.viabilityBreakdownOpen(rowName)}</DialogDescription>
+            </DialogHeader>
+            <PeriodBreakdownView breakdown={breakdown} locale={locale} showPeriod={false} />
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  }
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+      <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          aria-label={title}
+          className="z-50 max-h-(--radix-popover-content-available-height) w-96 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg bg-popover p-4 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+        >
+          <p className="mb-3 text-sm font-medium">{title}</p>
+          <PeriodBreakdownView breakdown={breakdown} locale={locale} showPeriod={false} />
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}
 
 /**
  * The tracker's one-line verdict on a plan recorded from Afford (see
  * summarizeAffordViability): green while every remaining payment still
  * passes, otherwise the first period that falls short and by how much. The
- * hint says which of Afford's two checks it was.
+ * hint says which of Afford's two checks it was; with a breakdown, tapping
+ * the badge opens it.
  */
 function ViabilityBadge({
   viability,
+  breakdown,
+  rowName,
   accountName,
   locale,
   t,
 }: {
   viability: AffordViability;
+  breakdown?: PeriodBreakdown;
+  rowName: string;
   accountName: string | null;
   locale: Locale;
   t: ReturnType<typeof getDictionary>["recurring"];
 }) {
-  if (viability.status === "on_track") {
-    return (
+  const pill =
+    viability.status === "on_track" ? (
       <span
-        className="rounded-full bg-[var(--good)]/12 px-1.5 py-0.5 text-badge font-medium text-[var(--good)] max-sm:whitespace-nowrap"
+        className="block rounded-full bg-[var(--good)]/12 px-1.5 py-0.5 text-badge font-medium text-[var(--good)] max-sm:whitespace-nowrap"
         title={t.stillOnTrackHint}
       >
         {t.stillOnTrack}
       </span>
+    ) : (
+      <span
+        className="block rounded-full bg-[var(--critical)]/10 px-1.5 py-0.5 text-badge font-medium text-[var(--critical)] max-sm:whitespace-nowrap"
+        title={viability.check === "account" ? t.shortByAccountHint(accountName ?? "") : t.shortByFlexibleHint}
+      >
+        {t.shortBy(formatMoney(viability.shortfall, viability.currency), formatPeriodShort(viability.period, locale))}
+      </span>
     );
-  }
-  return (
-    <span
-      className="rounded-full bg-[var(--critical)]/10 px-1.5 py-0.5 text-badge font-medium text-[var(--critical)] max-sm:whitespace-nowrap"
-      title={
-        viability.check === "account"
-          ? t.shortByAccountHint(accountName ?? "")
-          : t.shortByFlexibleHint
-      }
-    >
-      {t.shortBy(formatMoney(viability.shortfall, viability.currency), formatPeriodShort(viability.period, locale))}
-    </span>
+  return breakdown ? (
+    <BreakdownTrigger breakdown={breakdown} rowName={rowName} locale={locale}>
+      {pill}
+    </BreakdownTrigger>
+  ) : (
+    pill
   );
 }
 
@@ -80,6 +172,7 @@ export function RecurringList({
   today,
   locale,
   viability,
+  breakdowns,
 }: {
   rows: RecurringRow[];
   categories: Option[];
@@ -90,6 +183,8 @@ export function RecurringList({
   locale: Locale;
   /** By row id, for the From Afford section only; a row without an entry (paused, finished, no active account) shows no verdict. */
   viability?: Record<string, AffordViability>;
+  /** By row id: what each From Afford badge opens (recordedPlanBreakdown). */
+  breakdowns?: Record<string, PeriodBreakdown>;
 }) {
   const [editing, setEditing] = useState<RecurringRow | null>(null);
   const [deleting, setDeleting] = useState<RecurringRow | null>(null);
@@ -147,6 +242,8 @@ export function RecurringList({
                   {viability?.[row.id] ? (
                     <ViabilityBadge
                       viability={viability[row.id]}
+                      breakdown={breakdowns?.[row.id]}
+                      rowName={row.name}
                       accountName={row.accountName}
                       locale={locale}
                       t={t}

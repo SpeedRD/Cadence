@@ -1,6 +1,9 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { PeriodBreakdownView } from "@/components/afford/period-breakdown";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -491,6 +494,9 @@ export function AffordResults({
   // "nearest" moves the least: the group's foot just clears the tab bar, or,
   // if it is taller than the screen, its head sits under the header.
   const verdictRef = useRef<HTMLDivElement>(null);
+  // Everything behind the breakdowns - the summary, the per-payment table,
+  // the shortfalls and the projection - folded under "Show the math".
+  const [mathOpen, setMathOpen] = useState(false);
   useEffect(() => {
     if (!window.matchMedia("(width < 40rem)").matches) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -557,12 +563,46 @@ export function AffordResults({
           </AlertDescription>
         </Alert>
 
-        {verdict.summary ? (
-          <AffordSummaryCard summary={verdict.summary} viable={verdict.viable} locale={locale} className="mt-5" />
-        ) : null}
+        {/* The verdict's math at a glance: one short sum per pay period the
+            plan lands in, for the check that decides it, the other check as a
+            line under it (src/lib/afford-breakdown.ts). */}
+        <Card size="sm" className="mt-5">
+          <CardContent>
+            <div className="divide-y divide-border/70">
+              {verdict.periods.map((period) => (
+                <PeriodBreakdownView
+                  key={period.key}
+                  breakdown={period.breakdown}
+                  locale={locale}
+                  className="py-4 first:pt-0 last:pb-0"
+                />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
 
         <RecordCard {...recordProps} variant="phone" className="mt-5 sm:hidden" />
       </div>
+
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          className="max-sm:min-h-11 max-sm:w-full"
+          aria-expanded={mathOpen}
+          aria-controls="afford-math"
+          onClick={() => setMathOpen((open) => !open)}
+        >
+          {mathOpen ? t.hideMath : t.showMath}
+          <ChevronDown aria-hidden className={cn("transition-transform", mathOpen && "rotate-180")} />
+        </Button>
+      </div>
+
+      {mathOpen ? (
+      <div id="afford-math" className="space-y-5">
+      {verdict.summary ? (
+        <AffordSummaryCard summary={verdict.summary} viable={verdict.viable} locale={locale} />
+      ) : null}
 
       <Card>
         <CardContent>
@@ -927,6 +967,8 @@ export function AffordResults({
           ) : null}
         </CardContent>
       </Card>
+      </div>
+      ) : null}
 
       <RecordCard {...recordProps} variant="desktop" className="max-sm:hidden" />
     </div>
