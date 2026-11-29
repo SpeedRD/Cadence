@@ -345,7 +345,7 @@ export const budgetSchema = z.object({
 const REMAINING_OCCURRENCES_MESSAGE = `Leave payments left blank, or use between 1 and ${MAX_INSTALLMENTS}`;
 const SECOND_ANCHOR_DAY_REQUIRED_MESSAGE = "Pick the second due day";
 const SECOND_ANCHOR_DAY_RANGE_MESSAGE = "Use a day from 1 to 31";
-const SECOND_ANCHOR_DAY_DISTINCT_MESSAGE = "Pick two different days";
+export const SECOND_ANCHOR_DAY_DISTINCT_MESSAGE = "Pick two different days";
 export const SECOND_ANCHOR_DAYS_COLLIDE_MESSAGE =
   "These two days can land on the same date in some months, so a charge would be skipped - pick two other days";
 

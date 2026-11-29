@@ -73,6 +73,61 @@ export function semiMonthlyAnchorsCollide(anchor: number, secondAnchor: number):
   return collide;
 }
 
+/** Whether `date` is one of `anchor`'s weekend-shifted realizations (its own month's, or a neighbour's that spilled into it). */
+function realizesAnchor(date: Date, anchor: number): boolean {
+  return [-1, 0, 1].some((months) => semiMonthlyRealization(date, months, anchor).getTime() === date.getTime());
+}
+
+/**
+ * The two days of a SEMI_MONTHLY item as its edit form presents them: the
+ * form's Next due is the item's next occurrence, and its Second due day is
+ * "the other day of the month". The next occurrence is whichever anchor comes
+ * up sooner, which is the second anchor as often as the first: an item on the
+ * 15th and the 31st is next due Nov 30 (its 31st, clamped) once Nov 15 has
+ * posted. So `dateAnchor` is the stored anchor nextDate is a realization of,
+ * and `otherDay` the remaining one - never simply secondAnchorDay, which for
+ * that item would show the 31st twice and hide the 15th. When nextDate
+ * realizes both or neither (a pair that collides on it, a date edited off
+ * schedule) the stored order stands.
+ */
+export function semiMonthlyFormDays(item: {
+  nextDate: Date;
+  anchorDay: number | null;
+  secondAnchorDay: number;
+}): { dateAnchor: number; otherDay: number } {
+  const first = item.anchorDay ?? item.nextDate.getUTCDate();
+  const second = item.secondAnchorDay;
+  if (realizesAnchor(item.nextDate, second) && !realizesAnchor(item.nextDate, first)) {
+    return { dateAnchor: second, otherDay: first };
+  }
+  return { dateAnchor: first, otherDay: second };
+}
+
+export type SemiMonthlyEdit =
+  | { kind: "unchanged" }
+  | { kind: "same_day" }
+  | { kind: "collide" }
+  | { kind: "changed"; anchorDay: number; secondAnchorDay: number };
+
+/**
+ * What an edit that leaves Next due alone does to a SEMI_MONTHLY item, given
+ * the Second due day typed into the form: the form's pair is Next due's own
+ * anchor and the typed day (semiMonthlyFormDays), so that is the pair judged
+ * and stored. Typing the day the form showed keeps the item exactly as it is
+ * (the stored order too, so nothing reads it as a schedule edit); any other
+ * day replaces the one the form showed and keeps Next due's anchor.
+ */
+export function semiMonthlyEditOf(
+  before: { nextDate: Date; anchorDay: number | null; secondAnchorDay: number },
+  typedSecondDay: number,
+): SemiMonthlyEdit {
+  const { dateAnchor, otherDay } = semiMonthlyFormDays(before);
+  if (typedSecondDay === otherDay) return { kind: "unchanged" };
+  if (typedSecondDay === dateAnchor) return { kind: "same_day" };
+  if (semiMonthlyAnchorsCollide(dateAnchor, typedSecondDay)) return { kind: "collide" };
+  return { kind: "changed", anchorDay: dateAnchor, secondAnchorDay: typedSecondDay };
+}
+
 /**
  * The next SEMI_MONTHLY realization of `anchor` strictly after `date`,
  * walking forward a month at a time. Bounded defensively (realizations

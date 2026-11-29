@@ -932,7 +932,7 @@ export const en = {
     roomShort: "Short",
     roomSelected: "selected",
     roomNoHistory: (account: string) =>
-      `${account} received no income in the comparable periods, so only its buffer floor applies.`,
+      `${account} received no income in the comparable periods, so its projected income is zero and it keeps no buffer: a buffer never exceeds what the account receives.`,
     roomRecommendMost: (account: string, headroom: string, count: number) =>
       `${count} accounts keep their buffer with this charge. ${account} has the most room left (${headroom}) - the best account to fund it from.`,
     roomRecommendOnly: (account: string, headroom: string) =>
@@ -1112,8 +1112,8 @@ export const en = {
     projectionBuffer: "Buffer",
     noHistoryForAccount: (account: string, periods: number) =>
       periods === 0
-        ? `No comparable pay period falls after your "Count history from" date yet, so ${account}'s projected income is zero and only the buffer floor applies.`
-        : `${account} received no income in the last ${comparablePeriodsEn(periods)}, so its projected income is zero and only the buffer floor applies.`,
+        ? `No comparable pay period falls after your "Count history from" date yet, so ${account}'s projected income is zero and it keeps no buffer: a buffer never exceeds what the account receives.`
+        : `${account} received no income in the last ${comparablePeriodsEn(periods)}, so its projected income is zero and it keeps no buffer: a buffer never exceeds what the account receives.`,
     estimatedInCommitments: "includes an estimated goal contribution *",
     estimatedGoalItem: (amount: string, goal: string) => `${amount} toward ${goal}`,
     estimatedGoalFunding: (period: string, goals: string[]) =>
@@ -1415,7 +1415,7 @@ export const en = {
     bufferPercentHint: "Percent of each check-in's income reserved as a buffer by default.",
     bufferFloorLabel: "Fixed minimum buffer",
     bufferFloorHint:
-      "The smallest buffer kept for each account that receives income in a check-in, so two income accounts reserve two floors. The larger of this and the percentage counts for each account.",
+      "The smallest buffer kept for each account that receives income in a check-in, so two income accounts reserve two floors. The larger of this and the percentage counts for each account, up to what the account received: one that receives less than this keeps only what it received.",
     carryoverDefaultLabel: "Include carryover by default",
     carryoverDefaultHint:
       "When on, unspent money from the previous period's budget pre-fills as included carryover in each new check-in.",

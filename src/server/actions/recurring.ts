@@ -8,6 +8,7 @@ import { getDictionary, isLocale } from "@/lib/i18n";
 import { prisma } from "@/lib/prisma";
 import { num } from "@/lib/money";
 import {
+  SECOND_ANCHOR_DAY_DISTINCT_MESSAGE,
   SECOND_ANCHOR_DAYS_COLLIDE_MESSAGE,
   firstError,
   formObject,
@@ -25,7 +26,7 @@ import {
   createRecurringItem,
   startAfterPaidOccurrences,
   markRecurringItemPaidOff,
-  semiMonthlyEditCollides,
+  resolveSemiMonthlyEdit,
   setRecurringItemActive,
   setRecurringItemAccount,
   updateRecurringItemDetailed,
@@ -64,14 +65,22 @@ export async function saveRecurringAction(
     today(),
   );
   if (!settled.ok) return fail(t.allPaymentsPast);
-  const values = settled.values;
+  let values = settled.values;
 
   if (id) {
     const problem = await checkRecurringReferences(values);
     if (problem) return fail(referenceProblemMessage(problem, t));
-    if (await semiMonthlyEditCollides(id, values)) {
-      return fail(localizeValidationMessage(SECOND_ANCHOR_DAYS_COLLIDE_MESSAGE, locale));
+    // The pair of days the form showed, judged and stored as the form meant it.
+    const pair = await resolveSemiMonthlyEdit(id, values);
+    if (!pair.ok) {
+      return fail(
+        localizeValidationMessage(
+          pair.reason === "same_day" ? SECOND_ANCHOR_DAY_DISTINCT_MESSAGE : SECOND_ANCHOR_DAYS_COLLIDE_MESSAGE,
+          locale,
+        ),
+      );
     }
+    values = pair.values;
     // This form posts every field, including ones it only read. If something
     // else changed the item while the form was open - the payday wizard
     // reassigning its account in another tab is the case that bites - saving

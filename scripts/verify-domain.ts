@@ -1573,8 +1573,9 @@ async function main() {
   }
 
   eq("buffer = 10% of income when that beats the floor", defaultProtectedBuffer(50000, 10, 2000), 5000);
-  eq("buffer falls back to the floor when 10% of income is smaller", defaultProtectedBuffer(1000, 10, 2000), 2000);
-  eq("zero income still yields the floor, never zero", defaultProtectedBuffer(0, 10, 2000), 2000);
+  eq("buffer falls back to the floor when 10% of income is smaller", defaultProtectedBuffer(3000, 10, 2000), 2000);
+  eq("... but never above the income it protects: 1,000 of income keeps 1,000, not the 2,000 floor (was 2,000)", defaultProtectedBuffer(1000, 10, 2000), 1000);
+  eq("zero income keeps no buffer (was: the floor)", defaultProtectedBuffer(0, 10, 2000), 0);
 
   eq(
     "available flexible money follows the exact formula",
@@ -6598,7 +6599,7 @@ async function main() {
       eq("from May 1 the empty June is inside the active stretch and dilutes, as averageSinceFirstActivity always did: 21,000 / 4", fromMay.account.income, 5250);
       eq("historyPeriods is 4 with the May 1 boundary (Mar and Apr dropped, May kept in full)", fromMay.historyPeriods, 4);
       const fromSeptember = await projectRaise(civilDate(2026, 9, 1));
-      eq("a start date past every comparable period leaves no history: zero income on a 'none' basis, the floor as the buffer", `${fromSeptember.account.income}:${fromSeptember.account.basis}:${fromSeptember.account.buffer}`, `0:none:${round2(2000 / 60)}`);
+      eq("a start date past every comparable period leaves no history: zero income on a 'none' basis, and no buffer (it never exceeds the income; was: the floor)", `${fromSeptember.account.income}:${fromSeptember.account.basis}:${fromSeptember.account.buffer}`, "0:none:0");
       eq("historyPeriods is 0 when the boundary drops every comparable period, not the constant", fromSeptember.historyPeriods, 0);
 
       const steadyFromJune = await projectRaise(civilDate(2026, 6, 1), chosenForAfford);
@@ -6669,7 +6670,7 @@ async function main() {
     const noHistory = await affordData.evaluateAffordRequest(affordInput({ name: "Verify Afford Nothing", accountId: emptyAccount.id, totalAmount: 100, installments: 1 }), affordContext);
     if (!noHistory.ok) throw new Error("no-history evaluation refused");
     eq("an account with no income history projects zero income on a 'none' basis", `${noHistory.verdict.periods[0].account.income}:${noHistory.verdict.periods[0].account.basis}`, "0:none");
-    eq("its buffer is the floor, so any installment fails by floor plus installment", `${noHistory.verdict.periods[0].account.buffer}:${noHistory.verdict.periods[0].account.shortfall}`, "33.33:133.33");
+    eq("it keeps no buffer (never more than its zero income; was: the floor), so the installment alone puts it short", `${noHistory.verdict.periods[0].account.buffer}:${noHistory.verdict.periods[0].account.shortfall}:${noHistory.verdict.periods[0].account.passes}`, "0:100:false");
     await prisma.account.update({ where: { id: emptyAccount.id }, data: { status: "ARCHIVED", archivedAt: new Date() } });
     const archivedPick = await affordData.evaluateAffordRequest(affordInput({ accountId: emptyAccount.id }), affordContext);
     eq("an archived account cannot be picked", archivedPick.ok ? "evaluated" : archivedPick.reason, "account_not_active");
@@ -11197,7 +11198,9 @@ async function main() {
   console.log("\n== bug-hunt follow-ups: room threshold on a single charge, anchor collisions on edit, CSV import needs an active account (B48.3 B49.3 B49.5) ==");
   {
     const { checkSubscriptionRoom: followRoom } = await import("../src/lib/data/subscription-room");
-    const { semiMonthlyEditCollides } = await import("../src/lib/data/recurring");
+    const { resolveSemiMonthlyEdit: followResolve } = await import("../src/lib/data/recurring");
+    const semiMonthlyEditCollides = async (id: string, values: { frequency: "SEMI_MONTHLY" | "MONTHLY"; anchorDay: undefined; secondAnchorDay: number | null }) =>
+      !(await followResolve(id, values)).ok;
     const { importCsvTransactions: followImport } = await import("../src/lib/data/import");
     const followContext = (today: Date) => ({ ...context, today, currentPeriod: periodForDate(today) });
     try {
@@ -19416,6 +19419,257 @@ async function main() {
         JSON.stringify(cr.estimateFromPesos(740.4, "EUR", 60, { learned: false, count: 0 })),
         JSON.stringify({ foreign: 12.34, charge: 740.4, low: null, high: null }),
       );
+    }
+  }
+
+  console.log("\n== the buffer never exceeds the income it protects; the twice-a-month form's pair of days ==");
+  {
+    // Fictional figures only. Display DOP; rates USD 1 / DOP 60. Buffer 10%
+    // with a 3,000 DOP floor. Today is Dec 20, 2028 (Dec 16-31). Two DOP
+    // accounts: `Verify Cap Main` is paid 25,000 on the 20th of every month
+    // (10% is 2,500, so the floor applies, exactly as before) and pays a
+    // 21,000 monthly item on Dec 20; `Verify Cap Interest` earns 0.01 on the
+    // 22nd of every month. Before the fix the interest account reserved the
+    // whole 3,000 floor out of its 0.01, which alone turned Dec 16-31's
+    // available-for-flexible from +1,000 to -1,999.99. Every other active
+    // item is paused, every open goal parked, every other active account
+    // archived and every essential category unmarked meanwhile, all restored
+    // in the finally.
+    const capAfford = await import("../src/lib/data/afford");
+    const capPayday = await import("../src/lib/data/payday");
+    const capRooms = await import("../src/lib/data/flexible-room");
+    const { checkSubscriptionRoom: capRoom } = await import("../src/lib/data/subscription-room");
+    const capPure = await import("../src/lib/payday");
+    const capRecurring = await import("../src/lib/data/recurring");
+    const capRecurringLib = (await import("../src/lib/recurring")) as unknown as Record<string, unknown>;
+    const { postDueRecurringItems: capPost } = await import("../src/lib/recurring-posting");
+    const { recurringSchema: capSchema, SECOND_ANCHOR_DAYS_COLLIDE_MESSAGE: capCollideMessage } = await import("../src/lib/validation");
+    const { semiMonthlyAnchorsCollide: capCollide } = await import("../src/lib/recurring");
+    const capRates: RateTable = { rates: { USD: 1, DOP: 60 }, fetchedAt: new Date(), stale: false, source: "bpd", asOf: new Date() };
+    const capToday = civilDate(2028, 12, 20);
+    const capContext = {
+      displayCurrency: "DOP" as const,
+      language: "en" as const,
+      rates: capRates,
+      today: capToday,
+      currentPeriod: periodForDate(capToday),
+      bufferPercent: 10,
+      bufferFloorAmount: 3000,
+      bufferFloorCurrency: "DOP",
+    };
+    const decB = { year: 2028, month: 12, period: "B" as const };
+    // The formula as it stood before: max(percent of income, floor).
+    const oldBuffer = (income: number, percent: number, floor: number) => round2(Math.max((Math.max(0, income) * percent) / 100, floor));
+
+    console.log("-- pure: min(income, the formula), and no change wherever the income covers the formula --");
+    {
+      eq("an account projecting DOP 0.01 keeps a DOP 0.01 buffer, not the 3,000 floor (was 3,000)", defaultProtectedBuffer(0.01, 10, 3000), 0.01);
+      eq("... 2,999.99 of income keeps 2,999.99", defaultProtectedBuffer(2999.99, 10, 3000), 2999.99);
+      eq("... exactly the floor keeps the floor", defaultProtectedBuffer(3000, 10, 3000), 3000);
+      let same = 0;
+      let capped = 0;
+      const mismatches: string[] = [];
+      for (const percent of [0, 5, 10, 25, 100]) {
+        for (const floor of [0, 500, 2000, 3000]) {
+          for (let cents = 0; cents <= 6_000_000; cents += 1237) {
+            const income = cents / 100;
+            const before = oldBuffer(income, percent, floor);
+            const now = defaultProtectedBuffer(income, percent, floor);
+            if (income >= before) {
+              same += 1;
+              if (now !== before) mismatches.push(`${income}/${percent}/${floor}: ${before} -> ${now}`);
+            } else {
+              capped += 1;
+              if (now !== round2(income)) mismatches.push(`${income}/${percent}/${floor}: expected ${income}, got ${now}`);
+            }
+          }
+        }
+      }
+      eq(`sweep: across ${same} income/percent/floor cases whose income covers the old figure the buffer is exactly the old figure, and across ${capped} where it does not it is the income`, mismatches.slice(0, 3).join("; "), "");
+      check("sweep: both kinds of case were exercised", same > 1000 && capped > 100);
+
+      const plan = planAccountBuffers(
+        [
+          { accountId: "main", name: "Main", currency: "DOP", income: 25000, bufferFloor: 3000 },
+          { accountId: "interest", name: "Interest", currency: "DOP", income: 0.01, bufferFloor: 3000 },
+          { accountId: "big", name: "Big", currency: "USD", income: 2000, bufferFloor: 50 },
+        ],
+        [],
+        { bufferPercent: 10, displayCurrency: "DOP", rates: capRates },
+      );
+      const by = new Map(plan.accounts.map((account) => [account.accountId, account]));
+      eq("check-in buffers: Main keeps the 3,000 floor and Big USD 200 (10%), as before; Interest keeps its 0.01", `${by.get("main")?.suggestedBuffer}:${by.get("big")?.suggestedBuffer}:${by.get("interest")?.suggestedBuffer}`, `${oldBuffer(25000, 10, 3000)}:${oldBuffer(2000, 10, 50)}:0.01`);
+      eq("check-in buffers: Interest is not below its buffer (0.01 - 0.01 = 0 headroom)", `${by.get("interest")?.headroom}:${by.get("interest")?.belowBuffer}`, "0:false");
+      eq("check-in buffers: the plan's protectedBuffer is 3,000 + 12,000 + 0.01 (was 18,000)", plan.total, 15000.01);
+    }
+
+    const capWipe = async () => {
+      const accounts = (await prisma.account.findMany({ where: { name: { startsWith: "Verify Cap " } }, select: { id: true } })).map((a) => a.id);
+      await prisma.paydayCheckin.deleteMany({ where: { year: 2028 } });
+      await prisma.budget.deleteMany({ where: { year: 2028 } });
+      await prisma.recurringSettlement.deleteMany({ where: { transaction: { accountId: { in: accounts } } } });
+      await prisma.transaction.deleteMany({ where: { accountId: { in: accounts } } });
+      await prisma.recurringItem.deleteMany({ where: { name: { startsWith: "Verify Cap " } } });
+      await prisma.account.deleteMany({ where: { id: { in: accounts } } });
+    };
+    if ((await prisma.paydayCheckin.count({ where: { year: 2028 } })) > 0) {
+      throw new Error("buffer cap: a 2028 check-in is left over from an earlier section");
+    }
+    const pausedForCap = (await prisma.recurringItem.findMany({ where: { active: true }, select: { id: true } })).map((row) => row.id);
+    const parkedGoalsForCap = (await prisma.goal.findMany({ where: { achievedAt: null }, select: { id: true } })).map((row) => row.id);
+    const archivedForCap = (await prisma.account.findMany({ where: { status: "ACTIVE" }, select: { id: true } })).map((row) => row.id);
+    const essentialForCap = (await prisma.category.findMany({ where: { isEssentialFixed: true }, select: { id: true } })).map((row) => row.id);
+    await prisma.recurringItem.updateMany({ where: { id: { in: pausedForCap } }, data: { active: false } });
+    await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForCap } }, data: { achievedAt: civilDate(2000, 1, 1) } });
+    await prisma.account.updateMany({ where: { id: { in: archivedForCap } }, data: { status: "ARCHIVED" } });
+    await prisma.category.updateMany({ where: { id: { in: essentialForCap } }, data: { isEssentialFixed: false } });
+    try {
+      const main = await prisma.account.create({ data: { name: "Verify Cap Main", currency: "DOP", type: "CHECKING" } });
+      const interest = await prisma.account.create({ data: { name: "Verify Cap Interest", currency: "DOP", type: "SAVINGS" } });
+      for (let month = 5; month <= 11; month += 1) {
+        await prisma.transaction.create({ data: { date: civilDate(2028, month, 20), amount: 25000, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify Cap pay", source: "MANUAL" } });
+        await prisma.transaction.create({ data: { date: civilDate(2028, month, 22), amount: 0.01, currency: "DOP", type: "INCOME", accountId: interest.id, note: "Verify Cap interest", source: "MANUAL" } });
+      }
+      await prisma.recurringItem.create({ data: { name: "Verify Cap Rent", amount: 21000, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2028, 12, 20), anchorDay: 20, accountId: main.id } });
+      const evaluate = async (accountId: string, amount: number) => {
+        const result = await capAfford.evaluateAffordRequest(
+          { name: "Verify Cap purchase", currency: "DOP", frequency: "MONTHLY", firstDate: civilDate(2028, 12, 22), accountId, totalAmount: amount, installments: 1, acknowledged: false },
+          capContext,
+        );
+        if (!result.ok) throw new Error(`buffer cap: evaluation refused: ${result.reason}`);
+        return result.verdict;
+      };
+
+      console.log("-- Afford, the From Afford re-check and the room check, with no check-in --");
+      {
+        const onMain = await evaluate(main.id, 500);
+        const period = onMain.periods[0];
+        eq("Afford: Main projects 25,000 and keeps exactly the 3,000 it kept before", `${period.key}:${period.account.income}:${period.account.buffer}`, `2028-12-B:25000:${oldBuffer(25000, 10, 3000)}`);
+        eq("Afford: Dec 16-31 keeps 3,000.01 across both accounts (was 6,000) and has 1,000 available before the purchase (was -1,999.99)", `${period.flexible.income}:${period.flexible.buffer}:${period.flexible.availableBefore}`, "25000.01:3000.01:1000");
+        eq("Afford: a DOP 500 payment from Main is viable (was not: the period started below zero)", `${onMain.viable}:${period.flexible.availableAfter}:${period.account.headroomAfter}`, "true:500:500");
+        const onInterest = await evaluate(interest.id, 500);
+        eq("Afford: Interest projects 0.01 and keeps 0.01 (was 3,000); the 500 alone puts it short", `${onInterest.periods[0].account.income}:${onInterest.periods[0].account.buffer}:${onInterest.periods[0].account.shortfall}`, "0.01:0.01:500");
+
+        const tracked = await prisma.recurringItem.create({
+          data: { name: "Verify Cap Tracked", amount: 500, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2028, 12, 22), anchorDay: 22, accountId: main.id, fromAfford: true, remainingOccurrences: 1 },
+        });
+        const recheck = await capAfford.recheckAffordItem(tracked.id, capContext);
+        eq("re-check: the From Afford item reads the same capped buffer and stays viable", recheck.ok ? `${recheck.verdict.viable}:${recheck.verdict.periods[0].flexible.buffer}:${recheck.verdict.periods[0].account.buffer}` : recheck.reason, "true:3000.01:3000");
+        await prisma.recurringItem.delete({ where: { id: tracked.id } });
+
+        const room = await capRoom({ amount: 12000, currency: "DOP", frequency: "MONTHLY", nextDate: civilDate(2028, 12, 26) }, capContext);
+        const roomBy = new Map(room.large ? room.accounts.map((account) => [account.accountId, account]) : []);
+        eq("room check: Main keeps 3,000 as before, Interest 0.01 (was 3,000)", `${room.large}:${roomBy.get(main.id)?.buffer}:${roomBy.get(interest.id)?.buffer}`, "true:3000:0.01");
+      }
+
+      console.log("-- the check-in: the draft and confirm keep the capped buffer; a confirmed check-in keeps what it stored --");
+      {
+        const draft = await capPayday.getPaydayCheckinDraft(capContext, decB);
+        // The draft reads the floor from Settings; this section's is 3,000.
+        const typed = { ...draft, bufferPercent: 10, accounts: draft.accounts.map((a) => ({ ...a, bufferFloor: 3000, incomeEntered: a.accountId === main.id ? 25000 : a.accountId === interest.id ? 0.01 : 0 })) };
+        const draftPlan = capPure.draftAccountBuffers(typed, capRates);
+        eq("draft: Step 3 shows Main 3,000 and Interest 0.01, 3,000.01 in all (was 6,000)", `${draftPlan.accounts.find((a) => a.accountId === main.id)?.suggestedBuffer}:${draftPlan.accounts.find((a) => a.accountId === interest.id)?.suggestedBuffer}:${draftPlan.total}`, "3000:0.01:3000.01");
+        const confirmed = await capPayday.confirmPaydayCheckin(
+          {
+            ...decB,
+            accounts: draft.accounts
+              .filter((a) => !a.readOnly)
+              .map((a) => ({ accountId: a.accountId, reportedBalance: a.expectedLedgerBalance, incomeEntered: a.accountId === main.id ? 25000 : a.accountId === interest.id ? 0.01 : 0, incomeNote: null })),
+            goals: [],
+            essentialCategories: [],
+            flexibleCategories: [],
+            includedCarryover: 0,
+            acknowledgedDeficit: true,
+            acknowledgedZeroBuffer: true,
+          },
+          capContext,
+        );
+        if (!confirmed.ok) throw new Error(`buffer cap: the Dec 16-31 check-in did not confirm: ${JSON.stringify(confirmed)}`);
+        const stored = await prisma.paydayCheckin.findFirstOrThrow({ where: { ...decB, status: "CONFIRMED" }, include: { allocations: { where: { type: "BUFFER" } } } });
+        const storedBy = new Map(stored.allocations.map((row) => [row.accountId, num(row.plannedAmount)]));
+        eq("confirm: stores protectedBuffer 3,000.01 with BUFFER rows 3,000 (Main) and 0.01 (Interest)", `${num(stored.protectedBuffer)}:${storedBy.get(main.id)}:${storedBy.get(interest.id)}`, "3000.01:3000:0.01");
+
+        // A check-in confirmed before the fix stored the floor on Interest:
+        // write those figures back and read the period again.
+        await prisma.paydayCheckin.update({ where: { id: stored.id }, data: { protectedBuffer: 6000 } });
+        await prisma.paydayPlanAllocation.updateMany({ where: { paydayCheckinId: stored.id, type: "BUFFER", accountId: interest.id }, data: { plannedAmount: 3000, recommendedAmount: 3000 } });
+        const rooms = await capRooms.loadConfirmedRooms([decB], capContext);
+        const confirmedRoom = rooms.get("2028-12-B");
+        eq("confirmed: K4 reads the stored 6,000 and Interest's stored 3,000, not a recomputed 0.01", `${confirmedRoom?.buffer}:${confirmedRoom?.accounts.find((a) => a.accountId === interest.id)?.buffer}`, "6000:3000");
+        const afterConfirm = await evaluate(interest.id, 500);
+        eq("confirmed: Afford judges Dec 16-31 by what was confirmed (6,000 in all, 3,000 on Interest)", `${afterConfirm.periods[0].confirmed}:${afterConfirm.periods[0].flexible.buffer}:${afterConfirm.periods[0].account.buffer}`, "true:6000:3000");
+      }
+    } finally {
+      await capWipe();
+      await prisma.recurringItem.updateMany({ where: { id: { in: pausedForCap } }, data: { active: true } });
+      await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForCap } }, data: { achievedAt: null } });
+      await prisma.account.updateMany({ where: { id: { in: archivedForCap } }, data: { status: "ACTIVE" } });
+      await prisma.category.updateMany({ where: { id: { in: essentialForCap } }, data: { isEssentialFixed: true } });
+    }
+
+    console.log("-- twice a month: the edit form's pair is Next due's own day and the Second due day --");
+    {
+      // Fictional item on the 15th and the 31st, next due Mon Nov 30, 2026
+      // (its 31st, clamped): the form showed Next due Nov 30 with Second due
+      // day 31 and hid the 15th, and the save compared the stored first
+      // anchor (15) with the typed day.
+      const pausedForSemi = (await prisma.recurringItem.findMany({ where: { active: true }, select: { id: true } })).map((row) => row.id);
+      await prisma.recurringItem.updateMany({ where: { id: { in: pausedForSemi } }, data: { active: false } });
+      try {
+        const account = await prisma.account.create({ data: { name: "Verify Cap Semi", currency: "USD", type: "CHECKING" } });
+        const item = await prisma.recurringItem.create({
+          data: { name: "Verify Cap Semi Bill", amount: 40, currency: "USD", frequency: "SEMI_MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2026, 11, 30), anchorDay: 15, secondAnchorDay: 31, accountId: account.id },
+        });
+        const formDays = capRecurringLib.semiMonthlyFormDays as ((item: { nextDate: Date; anchorDay: number | null; secondAnchorDay: number }) => { dateAnchor: number; otherDay: number }) | undefined;
+        eq("form: Nov 30 is the 31st's occurrence, so the other day is the 15th (was: the 31st again)", formDays ? JSON.stringify(formDays({ nextDate: item.nextDate, anchorDay: 15, secondAnchorDay: 31 })) : "(no such helper)", JSON.stringify({ dateAnchor: 31, otherDay: 15 }));
+        eq("form: next due Dec 15 (the 15th's occurrence) keeps the stored order", formDays ? JSON.stringify(formDays({ nextDate: civilDate(2026, 12, 15), anchorDay: 15, secondAnchorDay: 31 })) : "(no such helper)", JSON.stringify({ dateAnchor: 15, otherDay: 31 }));
+        eq("form: an anchor of 1 on a Saturday lands on the last day of the month before, and is still read as the 1st's", formDays ? JSON.stringify(formDays({ nextDate: civilDate(2026, 7, 31), anchorDay: 16, secondAnchorDay: 1 })) : "(no such helper)", JSON.stringify({ dateAnchor: 1, otherDay: 16 }));
+        const rows = await capRecurring.listRecurringItems({ ...context, today: civilDate(2026, 11, 29), currentPeriod: periodForDate(civilDate(2026, 11, 29)) });
+        const row = [...rows.subscriptions, ...rows.contributions, ...rows.fromAfford].find((r) => r.id === item.id);
+        eq("form: the Recurring list prefills Second due day with 15", row?.secondAnchorDay, 15);
+        eq("root cause: the old check compared stored 15 with the typed 15, which 'collide' (one day); 30 or 31 with 15 never do", `${capCollide(15, 15)}:${capCollide(30, 15)}:${capCollide(31, 15)}`, "true:false:false");
+
+        const save = async (secondAnchorDay: string, nextDate = "2026-11-30") => {
+          const current = await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } });
+          const parsed = capSchema.safeParse({
+            id: item.id, updatedAt: current.updatedAt.toISOString(), originalNextDate: "2026-11-30", name: "Verify Cap Semi Bill", amount: "40", currency: "USD",
+            frequency: "SEMI_MONTHLY", kind: "SUBSCRIPTION", nextDate, categoryId: "none", accountId: account.id, note: "", active: "true", secondAnchorDay,
+          });
+          if (!parsed.success) return `refused: ${parsed.error.issues[0]?.message}`;
+          const { id, updatedAt, ...typed } = parsed.data;
+          const settled = capRecurring.startAfterPaidOccurrences(typed, { dateTyped: typed.anchorDay !== undefined, pastOccurrences: "paid" }, civilDate(2026, 11, 29));
+          if (!settled.ok) return "refused: all past";
+          const pair = await capRecurring.resolveSemiMonthlyEdit(id as string, settled.values);
+          if (!pair.ok) return `refused: ${pair.reason}`;
+          const edited = await capRecurring.updateRecurringItemDetailed(id as string, updatedAt, pair.values, civilDate(2026, 11, 29), capRates);
+          if (edited.written === 0 || edited.refused) return "not written";
+          const after = await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } });
+          return `saved ${after.anchorDay}/${after.secondAnchorDay} next ${toISODate(after.nextDate)}`;
+        };
+        eq("the edit case: Second due day 15 on the item next due Nov 30 is accepted and keeps the 15th and the 31st as stored (was: refused as colliding)", await save("15"), "saved 15/31 next 2026-11-30");
+        eq("an unchanged save keeps the stored order, so nothing reads it as a schedule edit", await save("15"), "saved 15/31 next 2026-11-30");
+        const posted = await capPost(civilDate(2026, 12, 15));
+        const dates = (await prisma.transaction.findMany({ where: { accountId: account.id, source: "RECURRING" }, orderBy: { date: "asc" }, select: { date: true } })).map((t) => toISODate(t.date));
+        eq("posting: it posts on Nov 30 (the 31st, clamped) and Dec 15, then waits for Dec 31", `${dates.join(",")}:${toISODate((await prisma.recurringItem.findUniqueOrThrow({ where: { id: item.id } })).nextDate)}`, "2026-11-30,2026-12-15:2026-12-31");
+        eq("posting: the run reports both charges", posted.transactionsCreated, 2);
+
+        // Back to next due Nov 30 for the refusals (a fresh item, nothing posted).
+        await prisma.transaction.deleteMany({ where: { accountId: account.id } });
+        await prisma.recurringItem.update({ where: { id: item.id }, data: { nextDate: civilDate(2026, 11, 30), anchorDay: 15, secondAnchorDay: 31 } });
+        eq("a pair that really collides is refused: Next due's 31st with 29 (both land on Feb 29 in a leap year; was accepted, comparing 15 with 29)", await save("29"), "refused: collide");
+        eq("... and with 30 (both land on the 30th in a 30-day month)", await save("30"), "refused: Pick two different days");
+        eq("... and with 31, Next due's own day", await save("31"), "refused: same_day");
+        eq("a day that never collides with the 31st replaces the 15th the form showed: 10 saves the 31st and the 10th", await save("10"), "saved 31/10 next 2026-11-30");
+        const fresh = capSchema.safeParse({ name: "Verify Cap New", amount: "40", currency: "USD", frequency: "SEMI_MONTHLY", kind: "SUBSCRIPTION", nextDate: "2026-11-30", categoryId: "none", accountId: account.id, note: "", active: "true", secondAnchorDay: "31" });
+        eq("a new item due Nov 30 with Second due day 31 is still refused by the form (30 and 31 collide)", fresh.success ? "accepted" : fresh.error.issues[0]?.message, capCollideMessage);
+        eq("re-picking the date judges the typed pair as before: Dec 15 with 30 saves the 15th and the 30th", await save("30", "2026-12-15"), "saved 15/30 next 2026-12-15");
+      } finally {
+        await prisma.recurringSettlement.deleteMany({ where: { transaction: { account: { name: "Verify Cap Semi" } } } });
+        await prisma.transaction.deleteMany({ where: { account: { name: "Verify Cap Semi" } } });
+        await prisma.recurringItem.deleteMany({ where: { name: { startsWith: "Verify Cap " } } });
+        await prisma.account.deleteMany({ where: { name: "Verify Cap Semi" } });
+        await prisma.recurringItem.updateMany({ where: { id: { in: pausedForSemi } }, data: { active: true } });
+      }
     }
   }
 

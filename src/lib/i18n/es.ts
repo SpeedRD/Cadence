@@ -920,7 +920,7 @@ export const es = {
     roomShort: "Corto",
     roomSelected: "elegida",
     roomNoHistory: (account: string) =>
-      `${account} no recibió ingresos en los períodos comparables, así que solo aplica su colchón mínimo.`,
+      `${account} no recibió ingresos en los períodos comparables, así que su ingreso proyectado es cero y no reserva colchón: el colchón nunca supera lo que la cuenta recibe.`,
     roomRecommendMost: (account: string, headroom: string, count: number) =>
       `${count} cuentas conservan su colchón con este cobro. ${account} es la que más margen conserva (${headroom}): la mejor cuenta para pagarlo.`,
     roomRecommendOnly: (account: string, headroom: string) =>
@@ -1099,8 +1099,8 @@ export const es = {
           : `${period} no se asume nada, porque todavía no se ha presupuestado ni gastado nada en ellas`,
     noHistoryForAccount: (account: string, periods: number) =>
       periods === 0
-        ? `Ningún período de pago comparable cae después de tu fecha de "Contar historial desde", así que el ingreso proyectado de ${account} es cero y solo aplica el mínimo del colchón.`
-        : `${account} no recibió ingresos en los últimos ${comparablePeriodsEs(periods)}, así que su ingreso proyectado es cero y solo aplica el mínimo del colchón.`,
+        ? `Ningún período de pago comparable cae después de tu fecha de "Contar historial desde", así que el ingreso proyectado de ${account} es cero y no reserva colchón: el colchón nunca supera lo que la cuenta recibe.`
+        : `${account} no recibió ingresos en los últimos ${comparablePeriodsEs(periods)}, así que su ingreso proyectado es cero y no reserva colchón: el colchón nunca supera lo que la cuenta recibe.`,
     estimatedInCommitments: "incluye un aporte estimado a metas *",
     estimatedGoalItem: (amount: string, goal: string) => `${amount} hacia ${goal}`,
     estimatedGoalFunding: (period: string, goals: string[]) =>
@@ -1401,7 +1401,7 @@ export const es = {
     bufferPercentHint: "Porcentaje del ingreso de cada chequeo reservado como colchón por defecto.",
     bufferFloorLabel: "Colchón mínimo fijo",
     bufferFloorHint:
-      "El colchón mínimo que se reserva por cada cuenta que recibe ingresos en un chequeo, así que dos cuentas con ingresos reservan dos mínimos. En cada cuenta rige el mayor entre este monto y el porcentaje.",
+      "El colchón mínimo que se reserva por cada cuenta que recibe ingresos en un chequeo, así que dos cuentas con ingresos reservan dos mínimos. En cada cuenta rige el mayor entre este monto y el porcentaje, hasta lo que la cuenta recibió: una que recibe menos que este monto reserva solo lo que recibió.",
     carryoverDefaultLabel: "Incluir remanente por defecto",
     carryoverDefaultHint:
       "Si está activo, el dinero sin gastar del presupuesto del periodo anterior se precarga como remanente incluido en cada chequeo nuevo.",

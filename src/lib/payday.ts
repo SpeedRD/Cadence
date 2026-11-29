@@ -16,14 +16,25 @@ import type {
   PaydayReachedGoalDraft,
 } from "@/lib/data/payday";
 
-/** max(bufferPercent% of this check-in's income, the configured floor). Never zero unless the floor itself is zero. */
+/**
+ * The protected buffer an account keeps out of the income it receives in a
+ * period: max(bufferPercent% of that income, the configured floor), but never
+ * more than the income itself - the buffer protects what the account
+ * received, so the floor applies only up to it. An account projecting a few
+ * cents of interest keeps those cents, not the whole floor; one receiving
+ * nothing keeps nothing. The one formula every reader uses: the check-in's
+ * per-account buffers (planAccountBuffers), Afford's projection and through
+ * it the "From Afford" re-check and the Recurring form's room check.
+ * Confirmed check-ins keep the BUFFER rows they stored (K4).
+ */
 export function defaultProtectedBuffer(
   incomeTotal: number,
   bufferPercent: number,
   floorAmount: number,
 ): number {
-  const percentOfIncome = (Math.max(0, incomeTotal) * bufferPercent) / 100;
-  return round2(Math.max(percentOfIncome, floorAmount));
+  const income = Math.max(0, incomeTotal);
+  const percentOfIncome = (income * bufferPercent) / 100;
+  return round2(Math.min(income, Math.max(percentOfIncome, floorAmount)));
 }
 
 export { availableForFlexibleCategories, type FlexibleInput } from "@/lib/flexible-room";

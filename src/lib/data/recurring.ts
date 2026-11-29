@@ -5,7 +5,7 @@ import { num, round2 } from "@/lib/money";
 import { nextPeriod, periodForDate, periodInfo, type PeriodInfo } from "@/lib/period";
 import { prisma } from "@/lib/prisma";
 import { getRateTable } from "@/lib/rates";
-import { advanceDate, firstOccurrenceOnOrAfter, isFinishedPlan, monthlyEquivalent, occurrencesBefore, paidPastOccurrences, semiMonthlyAnchorsCollide, skipReasonFor } from "@/lib/recurring";
+import { advanceDate, firstOccurrenceOnOrAfter, isFinishedPlan, monthlyEquivalent, occurrencesBefore, paidPastOccurrences, semiMonthlyAnchorsCollide, semiMonthlyEditOf, semiMonthlyFormDays, skipReasonFor } from "@/lib/recurring";
 import {
   planPostedDuplicates,
   planSettlements,
@@ -33,10 +33,11 @@ export interface RecurringRow {
   monthlyDisplayAmount: number;
   nextDate: Date;
   /**
-   * SEMI_MONTHLY only: the item's other due day each month, direct and
-   * unclamped - unlike anchorDay (never exposed here, since it's always
-   * re-derived from nextDate), the edit form needs this value as-is to
-   * prefill its own dedicated field.
+   * SEMI_MONTHLY only: the edit form's Second due day - the item's due day
+   * that nextDate is not, direct and unclamped (semiMonthlyFormDays). Next due
+   * is whichever day comes up sooner, so this is RecurringItem.anchorDay when
+   * the next occurrence is the stored second day's, and secondAnchorDay
+   * otherwise; resolveSemiMonthlyEdit reads the form's pair the same way.
    */
   secondAnchorDay: number | null;
   /** The row's version when it was read, so the edit form can refuse a stale save. */
@@ -137,7 +138,10 @@ export async function listRecurringItems(context: AppContext) {
         monthlyEquivalent(displayAmount, item.frequency),
       ),
       nextDate: item.nextDate,
-      secondAnchorDay: item.secondAnchorDay,
+      secondAnchorDay:
+        item.secondAnchorDay === null
+          ? null
+          : semiMonthlyFormDays({ nextDate: item.nextDate, anchorDay: item.anchorDay, secondAnchorDay: item.secondAnchorDay }).otherDay,
       updatedAt: item.updatedAt,
       active: item.active,
       remainingOccurrences: item.remainingOccurrences,
@@ -756,33 +760,53 @@ async function reconcileSettlements(
 }
 
 /**
- * Whether saving an edit of item `id` would store a SEMI_MONTHLY pair of due
- * days that posting collapses into one charge in some month (see
- * semiMonthlyAnchorsCollide). The form's schema judges the pair when the due
- * date is picked, because the anchor is then the date's day; an edit that
- * leaves the date alone carries no anchor, so the stored one stands in for it
- * here - which is what catches a change to only the second day, or to
- * SEMI_MONTHLY from another frequency. Saving the pair the item already has is
- * never refused: an item already saved is not rewritten by being saved again.
+ * How saving an edit of item `id` treats its SEMI_MONTHLY pair of due days:
+ * refused when posting would collapse the pair into one charge in some month
+ * (semiMonthlyAnchorsCollide) or when both are one day, otherwise the values
+ * to store. The form's schema judges the pair when the due date is picked,
+ * because the anchor is then the date's day; an edit that leaves the date
+ * alone carries no anchor, so the stored item stands in for it here - which
+ * is what catches a change to only the second day, or to SEMI_MONTHLY from
+ * another frequency.
+ *
+ * On an item that already has two days, the form's pair is Next due's own
+ * anchor and the typed Second due day (semiMonthlyFormDays: Next due may be
+ * the item's second anchor, and the form then shows its first as the other
+ * day), so that is the pair judged and stored - never the stored first anchor
+ * against the typed day, which for an item on the 15th and the 31st next due
+ * on the 30th refused the 15th as colliding with itself. Saving the pair the
+ * item already has is never refused and keeps the stored order, so an item
+ * already saved is not rewritten by being saved again.
  */
-export async function semiMonthlyEditCollides(
-  id: string,
-  values: { frequency: RecurringFrequency; anchorDay?: number | null; secondAnchorDay?: number | null },
-): Promise<boolean> {
+export async function resolveSemiMonthlyEdit<
+  V extends { frequency: RecurringFrequency; anchorDay?: number | null; secondAnchorDay?: number | null },
+>(id: string, values: V): Promise<{ ok: true; values: V } | { ok: false; reason: "collide" | "same_day" }> {
   const { secondAnchorDay } = values;
-  if (values.frequency !== "SEMI_MONTHLY" || typeof secondAnchorDay !== "number") return false;
+  if (values.frequency !== "SEMI_MONTHLY" || typeof secondAnchorDay !== "number") return { ok: true, values };
   const before = await prisma.recurringItem.findUnique({
     where: { id },
     select: { frequency: true, anchorDay: true, secondAnchorDay: true, nextDate: true },
   });
-  if (!before) return false;
+  if (!before) return { ok: true, values };
+  if (typeof values.anchorDay !== "number" && before.frequency === "SEMI_MONTHLY" && before.secondAnchorDay !== null) {
+    const edit = semiMonthlyEditOf(
+      { nextDate: before.nextDate, anchorDay: before.anchorDay, secondAnchorDay: before.secondAnchorDay },
+      secondAnchorDay,
+    );
+    if (edit.kind === "unchanged") return { ok: true, values: { ...values, secondAnchorDay: before.secondAnchorDay } };
+    if (edit.kind !== "changed") return { ok: false, reason: edit.kind };
+    return { ok: true, values: { ...values, anchorDay: edit.anchorDay, secondAnchorDay: edit.secondAnchorDay } };
+  }
   const anchorDay =
     typeof values.anchorDay === "number" ? values.anchorDay : before.anchorDay ?? before.nextDate.getUTCDate();
   const unchanged =
     before.frequency === "SEMI_MONTHLY" &&
     before.secondAnchorDay === secondAnchorDay &&
     (before.anchorDay ?? before.nextDate.getUTCDate()) === anchorDay;
-  return !unchanged && semiMonthlyAnchorsCollide(anchorDay, secondAnchorDay);
+  if (unchanged) return { ok: true, values };
+  if (anchorDay === secondAnchorDay) return { ok: false, reason: "same_day" };
+  if (semiMonthlyAnchorsCollide(anchorDay, secondAnchorDay)) return { ok: false, reason: "collide" };
+  return { ok: true, values };
 }
 
 /**

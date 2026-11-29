@@ -141,8 +141,8 @@ payment (see Transactions) are not pay and are listed apart.
 ![Payday check-in step 3: protected buffer per account, with the subscriptions each account has to cover (already-paid ones marked) and a picker to move one to another account, the recurring contributions due, an item posting will skip, and the start of the goal roadmap](screenshots/payday-step-buffer.png)
 
 **Step 3** works per account. Each account that received income keeps its own
-protected buffer (a percentage of its income or a fixed minimum, whichever is larger)
-and covers the commitments charged to it, already-paid ones included and marked. If an
+protected buffer (a percentage of its income or a fixed minimum, whichever is larger,
+but never more than the income itself) and covers the commitments charged to it, already-paid ones included and marked. If an
 account would end below its buffer, the step says by how much and lets you move a
 subscription to the account with the most room. Each dated goal's roadmap amount is
 then recommended from the accounts' remaining room, in proportion to how much each has

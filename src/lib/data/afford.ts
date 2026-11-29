@@ -52,7 +52,9 @@
  *               has no pace, only a whole balance, so it is estimated
  *               nothing (see projectPeriods).
  *   buffer      defaultProtectedBuffer() over the projected income, per
- *               account, as the check-in's per-account buffer card does
+ *               account, as the check-in's per-account buffer card does -
+ *               never more than that income, so a few cents of projected
+ *               interest keep a few cents, not the floor
  *   essential   the essential fixed categories, filled the way the check-in
  *               fills them for the period: its saved budget, else a confirmed
  *               check-in's allocation, else getCategorySuggestions() (see
@@ -729,9 +731,11 @@ export async function projectPeriods(
         periodBuffer += convert(buffer, account.currency, context.displayCurrency, context.rates);
       }
       if (account.id === chosen.id) {
-        // The chosen account's own check always applies its buffer, even with
-        // no income history: the floor is then the whole of it, and the
-        // verdict says so rather than quietly waving the purchase through.
+        // The chosen account's own check always applies its buffer, which
+        // never exceeds its projected income (defaultProtectedBuffer): with
+        // no income history it keeps none, the installment alone puts it
+        // short, and the verdict says the account has no income behind it
+        // rather than quietly waving the purchase through.
         own = {
           accountId: account.id,
           name: account.name,
