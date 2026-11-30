@@ -285,14 +285,18 @@ export default async function BudgetsPage({
             />
             <Stat
               label={t.safeToSpend}
-              value={formatMoney(summary.safeToSpend, summary.currency)}
+              value={formatMoney(Math.abs(summary.safeToSpend), summary.currency)}
               hint={
-                isCurrent
-                  ? t.perDay(
-                      formatMoney(summary.safeToSpendPerDay, summary.currency),
-                      summary.daysRemaining,
-                    )
-                  : t.forWholePeriod
+                summary.safeToSpend < 0
+                  ? t.safeToSpendOver
+                  : isCurrent && summary.safeToSpendPerDay > 0
+                    ? t.safeToSpendLeftPerDay(
+                        formatMoney(summary.safeToSpendPerDay, summary.currency),
+                        summary.daysRemaining,
+                      )
+                    : isCurrent
+                      ? t.safeToSpendLeft
+                      : t.safeToSpendLeftWhole
               }
               valueClassName={
                 summary.safeToSpend < 0 ? "text-[var(--critical)]" : undefined

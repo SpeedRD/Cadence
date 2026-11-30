@@ -28,10 +28,13 @@ export interface PeriodHeadline {
   left: number;
   /** What left the accounts outside the budget (payments, savings); 0 when nothing did. */
   outsideBudget: number;
+  /** The plan's room in no budget (recommended.unallocated), passed through; 0 unless over. */
+  unbudgetedRoom: number;
 }
 
 export function periodHeadline(
   summary: Pick<PeriodSummary, "periodBudget" | "spent" | "totalSpent" | "safeToSpend" | "safeToSpendPerDay" | "daysRemaining">,
+  unallocated = 0,
 ): PeriodHeadline {
   return {
     over: summary.safeToSpend < 0,
@@ -42,5 +45,6 @@ export function periodHeadline(
     spent: summary.spent,
     left: summary.safeToSpend,
     outsideBudget: Math.max(0, round2(summary.totalSpent - summary.spent)),
+    unbudgetedRoom: summary.safeToSpend < 0 ? Math.max(0, unallocated) : 0,
   };
 }

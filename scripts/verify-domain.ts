@@ -11770,6 +11770,20 @@ async function main() {
             `true|500|null|${overSummary.safeToSpend}`,
           );
 
+          // Wording: over the budgets (not "over the plan"), with the room in no budget.
+          const overRoom = (await cRooms([octA], oct5)).get(octA.key)!;
+          const h3 = cHeadline(overSummary, overRoom.unallocated);
+          eq("headline wording: within budgets says nothing about unbudgeted room", `${h1.over}|${cHeadline(within, within.safeToSpend > 0 ? 43000 : 0).unbudgetedRoom}`, "false|0");
+          eq("headline wording: over budgets with unbudgeted room (44,000 - 1,000 = 43,000) passes it through", `${h3.over}|${h3.amount}|${h3.unbudgetedRoom}`, "true|500|43000");
+          eq("headline wording: over budgets with no unbudgeted room reports 0", cHeadline(overSummary, 0).unbudgetedRoom, 0);
+          const { getDictionary: wordsDict } = await import("../src/lib/i18n");
+          const wEn = wordsDict("en"), wEs = wordsDict("es");
+          eq("headline wording: en over / room", `${wEn.dashboard.heroOverWords}|${wEn.dashboard.heroUnbudgetedRoom("DOP 43,000.00")}|${wEn.dashboard.recommendedBudgetItHere}`, "over your budgets|DOP 43,000.00 of this period's room isn't in any budget yet:|budget it here");
+          eq("headline wording: es over / room", `${wEs.dashboard.heroOverWords}|${wEs.dashboard.heroUnbudgetedRoom("DOP 43,000.00")}|${wEs.dashboard.recommendedBudgetItHere}`, "por encima de tus presupuestos|DOP 43,000.00 del margen de este periodo aún no está en ningún presupuesto:|presupuéstalo aquí");
+          eq("headline wording: Budgets tile, positive (en)", `${wEn.budgets.safeToSpendLeftPerDay("DOP 100.00", 3)}|${wEn.budgets.safeToSpendLeftPerDay("DOP 100.00", 1)}`, "left - DOP 100.00 a day for 3 days|left - DOP 100.00 a day for 1 day");
+          eq("headline wording: Budgets tile, positive (es)", wEs.budgets.safeToSpendLeftPerDay("DOP 100.00", 3), "restantes - DOP 100.00 al día durante 3 días");
+          eq("headline wording: Budgets tile, negative", `${wEn.budgets.safeToSpendOver}|${wEs.budgets.safeToSpendOver}`, "over your budgets|por encima de tus presupuestos");
+
           // Over-allocated: the budget raised past what the plan left.
           await prisma.budget.updateMany({ where: { year: 2026, month: 10, period: "A", categoryId: fun.id }, data: { amount: 50000 } });
           const raised = (await cRooms([octA], oct5)).get(octA.key)!;

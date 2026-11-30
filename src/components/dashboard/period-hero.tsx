@@ -44,7 +44,7 @@ export function PeriodHero({
   t: Dictionary["dashboard"];
 }) {
   const { period, currency } = summary;
-  const headline = periodHeadline(summary);
+  const headline = periodHeadline(summary, recommended?.unallocated ?? 0);
   const suggestedBudget = recommended?.available ?? null;
   const carriesSuggestion = suggestedBudget !== null && suggestedBudget > 0;
   // `suggested` is read by src/app/(app)/budgets/page.tsx to pre-fill (never
@@ -108,6 +108,17 @@ export function PeriodHero({
                         : t.heroDaysLeft(headline.daysRemaining)}
                   </span>
                 </p>
+                {headline.unbudgetedRoom > 0 ? (
+                  <p className="text-sm text-muted-foreground" data-hero-unbudgeted>
+                    {t.heroUnbudgetedRoom(formatMoney(headline.unbudgetedRoom, currency))}{" "}
+                    <Link
+                      href={categoryBudgetsHref(periodKey(period))}
+                      className="underline underline-offset-4"
+                    >
+                      {t.recommendedBudgetItHere}
+                    </Link>
+                  </p>
+                ) : null}
               </div>
               <dl className="max-w-sm space-y-1 text-sm" data-hero-sum>
                 <div className="flex justify-between gap-3">
@@ -142,6 +153,7 @@ export function PeriodHero({
                   because some category has a budget. */}
               {recommended && recommended.unallocated > 0 ? (
                 <div className="space-y-2 pt-1">
+                  {!headline.over ? (
                   <p className="text-sm font-medium">
                     {t.recommendedUnallocated(
                       formatMoney(recommended.available, currency),
@@ -155,6 +167,7 @@ export function PeriodHero({
                     </Link>
                     {t.recommendedUnallocatedRest}
                   </p>
+                  ) : null}
                   <Button asChild size="sm" variant="outline">
                     <Link href={categoryBudgetsHref(periodKey(period))}>
                       {t.setPeriodBudget}
