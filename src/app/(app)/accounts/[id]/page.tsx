@@ -8,6 +8,8 @@ import { SourceBadge } from "@/components/source-badge";
 import { EmptyState, Stat } from "@/components/stat";
 import {
   OneOffIncomeBadge,
+  TaxedTransferBadge,
+  TransferTaxEstimateBadge,
   ReimbursementBadge,
   ReimbursementProgressLine,
   SharedExpenseBadge,
@@ -24,11 +26,12 @@ import {
 } from "@/components/ui/table";
 import { rateLine } from "@/lib/account-money";
 import { formatMoney } from "@/lib/currency";
-import { getAccountLedger } from "@/lib/data/accounts";
+import { getAccountLedger, transferTaxSettingOf } from "@/lib/data/accounts";
 import { getAppContext } from "@/lib/data/context";
 import { toISODate } from "@/lib/date";
 import { getDictionary } from "@/lib/i18n";
 import { labelFor } from "@/lib/labels";
+import { prisma } from "@/lib/prisma";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Account - Cadence" };
@@ -43,7 +46,11 @@ export default async function AccountDetailPage({
   const t = getDictionary(context.language).accounts;
   const common = getDictionary(context.language).common;
   const transactionsT = getDictionary(context.language).transactions;
-  const ledger = await getAccountLedger(id, context);
+  const [ledger, categories] = await Promise.all([
+    getAccountLedger(id, context),
+    // For the account form's transfer tax setting.
+    prisma.category.findMany({ where: { kind: "EXPENSE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
   if (!ledger) notFound();
 
   const { account, rows, totals } = ledger;
@@ -67,8 +74,10 @@ export default async function AccountDetailPage({
               name: account.name,
               type: account.type,
               currency: account.currency,
+              transferTax: transferTaxSettingOf(account),
             }}
             locale={context.language}
+            categories={categories}
             trigger={
               <Button variant="outline" size="sm">
                 <Pencil className="size-3.5" />
@@ -175,7 +184,7 @@ export default async function AccountDetailPage({
                                     ? t.openingBalanceAmountLabel
                                     : (row.categoryName ?? common.uncategorized))}
                           </span>
-                          {row.categoryName || row.isOneOffIncome || row.yourShare !== null || row.reimburses ? (
+                          {row.categoryName || row.isOneOffIncome || row.isTaxedTransfer || row.transferTaxEstimate || row.yourShare !== null || row.reimburses ? (
                             <span className="flex flex-wrap items-center gap-1.5 text-hint text-muted-foreground">
                               {row.categoryName ? (
                                 <>
@@ -191,6 +200,8 @@ export default async function AccountDetailPage({
                               ) : null}
                               {/* The same row badges the Transactions table shows. */}
                               {row.isOneOffIncome ? <OneOffIncomeBadge locale={context.language} /> : null}
+                              {row.transferTaxEstimate ? <TransferTaxEstimateBadge locale={context.language} /> : null}
+                              {row.isTaxedTransfer ? <TaxedTransferBadge locale={context.language} /> : null}
                               {row.yourShare !== null ? (
                                 <SharedExpenseBadge
                                   yourShare={row.yourShare}

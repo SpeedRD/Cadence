@@ -210,6 +210,7 @@ export function PaydayCheckinDialog({
   // is shown but not counted, and Step 1's balances are the cushion beside it.
   const room = draftFlexibleRoom({
     totalIncome,
+    oneOffIncome: plan.oneOffIncome,
     includedCarryover: plan.includedCarryover,
     carryoverProvisional: plan.carryoverProvisional,
     availableCarryover: plan.availableCarryover,
@@ -478,6 +479,8 @@ export function PaydayCheckinDialog({
                 carryoverProvisional={plan.carryoverProvisional}
                 carryoverAdjustment={plan.carryoverAdjustment}
                 incomeAdjustment={plan.incomeAdjustment}
+                oneOffIncome={room.oneOffIncome}
+                oneOffIncomeCount={plan.oneOffIncomeCount ?? 0}
                 includedCarryover={plan.includedCarryover}
                 carryoverIncluded={plan.carryoverIncluded}
                 room={room}

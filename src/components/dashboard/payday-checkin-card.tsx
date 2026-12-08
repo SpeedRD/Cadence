@@ -42,6 +42,8 @@ export function PaydayCheckinCard({
    */
   room?: {
     income: number;
+    /** One-off income received in the period (K4), live; absent reads as 0. */
+    oneOffIncome?: number;
     carryover: number;
     buffer: number;
     commitments: number;
@@ -61,6 +63,7 @@ export function PaydayCheckinCard({
     const drafted = room ? null : summarizePaydayDraft(draft, rates);
     const figures = room ?? {
       income: drafted!.room.income,
+      oneOffIncome: drafted!.room.oneOffIncome,
       carryover: drafted!.room.carryover,
       buffer: drafted!.room.buffer,
       commitments: drafted!.room.commitments,
@@ -80,6 +83,8 @@ export function PaydayCheckinCard({
       switch (line.key) {
         case "income":
           return t.summaryIncome;
+        case "oneOff":
+          return t.summaryOneOffIncome;
         case "carryover":
           return t.summaryCarryover;
         case "buffer":

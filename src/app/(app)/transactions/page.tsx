@@ -58,7 +58,7 @@ export default async function TransactionsPage({
     prisma.account.findMany({
       orderBy: { name: "asc" },
       where: { status: "ACTIVE" },
-      select: { id: true, name: true, currency: true },
+      select: { id: true, name: true, currency: true, transferTaxEnabled: true },
     }),
     // Every account regardless of status, so the edit dialogs for existing
     // transactions/transfers can still show (and keep selected) an account
@@ -66,7 +66,7 @@ export default async function TransactionsPage({
     // new" pickers above must keep using the active-only `accounts` list.
     prisma.account.findMany({
       orderBy: { name: "asc" },
-      select: { id: true, name: true, currency: true },
+      select: { id: true, name: true, currency: true, transferTaxEnabled: true },
     }),
     prisma.category.findMany({
       orderBy: { name: "asc" },

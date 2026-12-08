@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { DEFAULT_TRANSFER_TAX_DESCRIPTION, DEFAULT_TRANSFER_TAX_RATE } from "@/lib/transfer-tax";
 import { MAX_INSTALLMENTS, equalInstallmentAmount } from "@/lib/afford";
 import { CURRENCIES } from "@/lib/currency";
 import { daysInMonth, fromISODate } from "@/lib/date";
@@ -195,6 +196,43 @@ export const accountSchema = z.object({
   name: z.string().trim().min(1, "Name the account").max(60),
   currency,
   type: z.enum(ACCOUNT_TYPES),
+  /**
+   * The bank's weekly transfer tax (src/lib/transfer-tax.ts), carried as a
+   * hidden "true"/"false" field like the transaction form's switches;
+   * absent (a form that never offered it) leaves the setting as it is.
+   */
+  transferTaxEnabled: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "true")),
+  /** Percent, e.g. 0.20. Blank reads as the default. */
+  transferTaxRate: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      if (value === "") return DEFAULT_TRANSFER_TAX_RATE;
+      const rate = Number(value.replace(",", "."));
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 10) {
+        ctx.addIssue({ code: "custom", message: "Enter a rate between 0 and 10%" });
+        return z.NEVER;
+      }
+      return Math.round(rate * 10000) / 10000;
+    }),
+  transferTaxCategoryId: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "" || value === "none" ? null : value)),
+  /** Blank reads as the default description. */
+  transferTaxDescription: z
+    .string()
+    .trim()
+    .max(80, "Keep the description under 80 characters")
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "" ? DEFAULT_TRANSFER_TAX_DESCRIPTION : value)),
 });
 
 export const transactionSchema = z
@@ -250,6 +288,18 @@ export const transactionSchema = z
       .trim()
       .optional()
       .transform((value) => (value === undefined ? undefined : value === "true")),
+    /**
+     * The "Taxed transfer" switch (Transaction.isTaxedTransfer,
+     * src/lib/transfer-tax.ts), a hidden field like isOneOffIncome, offered
+     * only on an account with the weekly transfer tax on. Absent leaves the
+     * stored flag as it is. Only money leaving the account can carry it: see
+     * the transform below.
+     */
+    isTaxedTransfer: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value === "true")),
     /** INCOME only - the shared expense this deposit pays back. Null everywhere else. */
     reimbursesTransactionId: z
       .string()
@@ -268,7 +318,15 @@ export const transactionSchema = z
         });
         return z.NEVER;
       }
-      return { ...row, categoryId: null, yourShare: null, reimbursesTransactionId: null, isOneOffIncome: false };
+      return {
+        ...row,
+        categoryId: null,
+        yourShare: null,
+        reimbursesTransactionId: null,
+        isOneOffIncome: false,
+        // Money coming in is never taxed; going out keeps the answer.
+        isTaxedTransfer: row.transferDirection === "OUT" ? row.isTaxedTransfer : false,
+      };
     }
     if (row.type === "INCOME") {
       // A deposit linked to a shared expense is already left out of income
@@ -279,6 +337,7 @@ export const transactionSchema = z
         transferDirection: null,
         yourShare: null,
         isOneOffIncome: row.reimbursesTransactionId !== null ? false : row.isOneOffIncome,
+        isTaxedTransfer: false,
       };
     }
     // EXPENSE. With the switch off, whatever is left in the share field is
@@ -431,6 +490,16 @@ export const recurringSchema = z
       .optional()
       .transform((value) => value === "on" || value === "true"),
     /**
+     * The "Taxed transfer" switch (RecurringItem.isTaxedTransfer), offered on
+     * a Payment whose account has the weekly transfer tax on. Absent leaves
+     * the stored flag as it is; a contribution never carries it.
+     */
+    isTaxedTransfer: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value === "true")),
+    /**
      * RecurringItem.secondAnchorDay - only meaningful (and required) when
      * frequency is SEMI_MONTHLY, the item's other due day each month. Unlike
      * anchorDay it is never derived from a date field: the form collects it
@@ -505,7 +574,7 @@ export const recurringSchema = z
         ctx.addIssue({ code: "custom", message: "Pick a goal", path: ["goalId"] });
         return z.NEVER;
       }
-      return { ...value, anchorDay, secondAnchorDay, accountId: value.accountId, goalId: value.goalId };
+      return { ...value, anchorDay, secondAnchorDay, accountId: value.accountId, goalId: value.goalId, isTaxedTransfer: false };
     }
     return { ...value, anchorDay, secondAnchorDay, accountId: value.accountId, goalId: null };
   });

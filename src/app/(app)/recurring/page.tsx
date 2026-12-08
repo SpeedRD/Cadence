@@ -49,7 +49,7 @@ export default async function RecurringPage() {
     prisma.account.findMany({
       where: { status: "ACTIVE" },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, currency: true },
+      select: { id: true, name: true, currency: true, transferTaxEnabled: true },
     }),
     prisma.goal.findMany({
       orderBy: [{ achievedAt: "asc" }, { name: "asc" }],

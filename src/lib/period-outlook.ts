@@ -26,6 +26,7 @@ import type { PeriodInfo } from "@/lib/period";
 
 export type OutlookLineKey =
   | "income"
+  | "oneOff"
   | "carryover"
   | "payments"
   | "affordPlans"
@@ -113,6 +114,7 @@ export function periodOutlook(projection: PeriodProjection): PeriodOutlook {
   ];
 
   const lines: OutlookLine[] = [{ key: "income", sign: 1, amount: room.income }];
+  if (room.oneOffIncome > 0) lines.push({ key: "oneOff", sign: 1, amount: room.oneOffIncome });
   if (room.carryover !== 0) lines.push({ key: "carryover", sign: room.carryover > 0 ? 1 : -1, amount: Math.abs(room.carryover) });
   lines.push({
     key: "payments",

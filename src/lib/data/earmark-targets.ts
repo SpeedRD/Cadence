@@ -19,6 +19,7 @@
  * unchanged are kept as stored, and a stored earmark goes only when the form
  * names it as removed.
  */
+import { isTransferTaxKey } from "@/lib/transfer-tax";
 import {
   canBeEarmarked,
   EARMARK_TOLERANCE,
@@ -79,6 +80,9 @@ export async function listEarmarkOptions(context: TargetContext): Promise<Earmar
 
   const optionOf = (occurrence: CommitmentOccurrence, onlyFor?: string[]): EarmarkOption | null => {
     if (occurrence.kind !== "SUBSCRIPTION" || occurrence.status === "wont_post" || !occurrence.accountId) return null;
+    // The weekly transfer tax is an estimate of a bank charge, not a payment
+    // a deposit can be set aside for (and has no RecurringItem to name).
+    if (isTransferTaxKey(occurrence.key)) return null;
     const stillAsked = round2(wholeAmount(occurrence));
     if (!onlyFor && stillAsked <= 0 && occurrence.earmarks.length === 0) return null;
     return {

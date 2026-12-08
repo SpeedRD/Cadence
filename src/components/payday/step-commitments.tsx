@@ -1,5 +1,6 @@
 "use client";
 
+import { isTransferTaxKey } from "@/lib/transfer-tax";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 
@@ -118,6 +119,13 @@ function SubscriptionRow({
         {item.overdue ? <AlreadyLoggedBadge label={t.overdueBadge} /> : null}
         {item.alreadyLogged ? <AlreadyLoggedBadge label={t.alreadyPaidThisPeriod} /> : null}
         <span className="figure">{formatMoney(item.nativeAmount, item.currency)}</span>
+        {isTransferTaxKey(item.recurringItemId) ? (
+          // The weekly transfer tax is charged where the transfers left: not
+          // a payment that can be moved to another account.
+          <span className="w-full min-w-0 truncate text-xs text-muted-foreground sm:w-36" data-transfer-tax-row>
+            {accounts.find((account) => account.accountId === item.accountId)?.name ?? ""}
+          </span>
+        ) : (
         <Select
           value={item.accountId ?? undefined}
           onValueChange={(accountId) => onReassign(item.recurringItemId, accountId)}
@@ -139,6 +147,7 @@ function SubscriptionRow({
             ))}
           </SelectContent>
         </Select>
+        )}
       </span>
     </div>
   );
@@ -257,6 +266,8 @@ export function StepCommitments({
   carryoverProvisional,
   carryoverAdjustment,
   incomeAdjustment,
+  oneOffIncome,
+  oneOffIncomeCount,
   includedCarryover,
   carryoverIncluded,
   room,
@@ -300,6 +311,9 @@ export function StepCommitments({
   carryoverAdjustment: CarryoverAdjustment | null;
   /** The confirmed plan's income moved since it was confirmed (S7): said once, under the summary's income line. */
   incomeAdjustment: IncomeAdjustment | null;
+  /** One-off income received in the period (K4), added on top of the paychecks; 0 hides the line. */
+  oneOffIncome: number;
+  oneOffIncomeCount: number;
   includedCarryover: number;
   /** The carryover is taken, whatever it stands at (S5): the switch. */
   carryoverIncluded: boolean;
@@ -716,6 +730,15 @@ export function StepCommitments({
             <p className="text-xs text-muted-foreground">
               {t.incomeAdjusted(formatMoney(incomeAdjustment.by, displayCurrency, { signDisplay: "always" }))}
             </p>
+          ) : null}
+          {oneOffIncome > 0 ? (
+            <div className="flex justify-between gap-3" data-one-off-income>
+              <span className="min-w-0">
+                {t.summaryOneOffIncome}
+                <span className="block text-xs text-muted-foreground">{t.summaryOneOffIncomeHint(oneOffIncomeCount)}</span>
+              </span>
+              <span className="figure shrink-0 whitespace-nowrap">+{formatMoney(oneOffIncome, displayCurrency)}</span>
+            </div>
           ) : null}
           <div className="flex justify-between">
             <span>{t.summaryCarryover}</span>

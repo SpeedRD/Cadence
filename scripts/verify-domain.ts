@@ -9908,6 +9908,8 @@ async function main() {
       failed: [{ id: "item_fund", name: "Fund", error: "boom" }],
       itemsCompleted: 0,
       waitingForRates: [],
+      transferTaxesPosted: 0,
+      transferTaxFailed: [],
     };
     const notPosting = insights.detectNotPosting({ ...emptyContext, recurringPosting: posting });
     eq("one insight per skipped or failed item, keyed by the item's id and why it is not posting (B32)", notPosting.map((i) => i.id).join(","), "not_posting:item_gym:missing_account,not_posting:item_fund:failed");
@@ -20219,6 +20221,489 @@ async function main() {
       await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForBreak } }, data: { achievedAt: null } });
       await prisma.account.updateMany({ where: { id: { in: archivedForBreak } }, data: { status: "ACTIVE" } });
       await prisma.category.updateMany({ where: { id: { in: essentialForBreak } }, data: { isEssentialFixed: true } });
+    }
+  }
+
+  console.log("\n== one-off income adds to the period's room (K4), on top of a confirmed check-in ==");
+  {
+    // Fictional figures only. Display DOP; rates USD 1 / DOP 60. Buffer 10%
+    // with a 2,000 DOP floor. Today is Dec 8, 2030 (Dec 1-15, the plan
+    // period). `Verify OneOff Main` (DOP) is paid 20,000 on the 1st and the
+    // 16th from Jun 2030, with a 1,500 phone bill due Dec 12. The Dec 1-15
+    // check-in is confirmed with 20,000, a 1,000 budget for one flexible
+    // category, so: available = 20,000 - 1,500 - 2,000 = 16,500, unallocated
+    // 15,500. A 5,000.50 bonus marked one-off then lands on Dec 8. Every
+    // other active item is paused, every open goal parked, every other
+    // active account archived and every essential category unmarked
+    // meanwhile, all restored in the finally.
+    const oRoom = await import("../src/lib/data/flexible-room");
+    const oRoomRules = await import("../src/lib/flexible-room");
+    const oIncome = await import("../src/lib/data/period-income");
+    const oIncomeRules = await import("../src/lib/period-income");
+    const oPayday = await import("../src/lib/data/payday");
+    const oPaydayRules = await import("../src/lib/payday");
+    const oAfford = await import("../src/lib/data/afford");
+    const oAffordRules = await import("../src/lib/afford");
+    const oOutlook = await import("../src/lib/period-outlook");
+    const oSummary = await import("../src/lib/data/period-summary");
+    const oHeadline = await import("../src/lib/period-headline");
+    const oTargets = await import("../src/lib/data/earmark-targets");
+    const oRates: RateTable = { rates: { USD: 1, DOP: 60 }, fetchedAt: new Date(), stale: false, source: "bpd", asOf: new Date() };
+    const oToday = civilDate(2030, 12, 8);
+    const oContext = {
+      displayCurrency: "DOP" as const,
+      language: "en" as const,
+      rates: oRates,
+      today: oToday,
+      currentPeriod: periodForDate(oToday),
+      bufferPercent: 10,
+      bufferFloorAmount: 2000,
+      bufferFloorCurrency: "DOP",
+    };
+    const decA = { year: 2030, month: 12, period: "A" as const };
+    const decB = { year: 2030, month: 12, period: "B" as const };
+    const janA = { year: 2031, month: 1, period: "A" as const };
+    const novB = { year: 2030, month: 11, period: "B" as const };
+    const decAKey = periodInfo(decA).key;
+
+    console.log("-- the rule, pure --");
+    eq("availableForFlexibleCategories adds one-off income on top of income", availableForFlexibleCategories({ income: 1000, oneOffIncome: 250.5, includedCarryover: 0, subscriptions: 100, recurringContributions: 0, goalPlan: 0, essentialFixed: 0, buffer: 100 }), 1050.5);
+    eq("... and absent reads as 0, exactly as before", availableForFlexibleCategories({ income: 1000, includedCarryover: 0, subscriptions: 100, recurringContributions: 0, goalPlan: 0, essentialFixed: 0, buffer: 100 }), 800);
+    const pureRoom = oRoomRules.flexibleRoomFrom("confirmed", { income: 1000, oneOffIncome: 300, carryover: 50, subscriptions: 100, contributions: 0, goalPlan: 0, essential: 0, buffer: 100, cap: 0, cushion: 0, provisionalCarryover: 0 });
+    const pureLines = oRoomRules.roomLines(pureRoom);
+    eq("roomLines: one-off income is its own + line right after income, and the lines add up to available", `${pureLines.map((line) => `${line.sign > 0 ? "+" : "-"}${line.key}`).join(" ")}=${round2(pureLines.reduce((sum, line) => sum + line.sign * line.amount, 0))}:${pureRoom.available}`, "+income +oneOff +carryover -buffer -scheduled=1150:1150");
+    eq("roomLines: no one-off line when none arrived", oRoomRules.roomLines({ ...pureRoom, oneOffIncome: 0 }).some((line) => line.key === "oneOff"), false);
+    eq("oneOffRoomAmount: a deposit less its earmarked part; never below 0", `${oIncomeRules.oneOffRoomAmount(5000.5, 1000)}:${oIncomeRules.oneOffRoomAmount(5000, 6000)}:${oIncomeRules.oneOffRoomAmount(80, 0)}`, "4000.5:0:80");
+    const oneOffRow = { type: "INCOME", source: "MANUAL", isOneOffIncome: true, reimbursesTransactionId: null };
+    eq(
+      "isRoomOneOffIncome: a marked deposit yes; unmarked, a check-in paycheck, a payback or an expense no",
+      [oneOffRow, { ...oneOffRow, isOneOffIncome: false }, { ...oneOffRow, source: "PAYDAY_CHECKIN" }, { ...oneOffRow, reimbursesTransactionId: "x" }, { ...oneOffRow, type: "EXPENSE" }].map((row) => oIncomeRules.isRoomOneOffIncome(row)).join(","),
+      "true,false,false,false,false",
+    );
+
+    const oWipe = async () => {
+      const accounts = (await prisma.account.findMany({ where: { name: { startsWith: "Verify OneOff " } }, select: { id: true } })).map((a) => a.id);
+      await prisma.paydayCheckin.deleteMany({ where: { year: { in: [2030, 2031] } } });
+      await prisma.budget.deleteMany({ where: { year: { in: [2030, 2031] } } });
+      await prisma.recurringEarmark.deleteMany({ where: { transaction: { accountId: { in: accounts } } } });
+      await prisma.recurringSettlement.deleteMany({ where: { transaction: { accountId: { in: accounts } } } });
+      await prisma.transaction.deleteMany({ where: { accountId: { in: accounts } } });
+      await prisma.recurringItem.deleteMany({ where: { name: { startsWith: "Verify OneOff " } } });
+      await prisma.account.deleteMany({ where: { id: { in: accounts } } });
+      await prisma.category.deleteMany({ where: { name: { startsWith: "Verify OneOff " } } });
+    };
+    if ((await prisma.paydayCheckin.count({ where: { year: { in: [2030, 2031] } } })) > 0) {
+      throw new Error("One-off income: a 2030/2031 check-in is left over from an earlier section");
+    }
+    const pausedForOneOff = (await prisma.recurringItem.findMany({ where: { active: true }, select: { id: true } })).map((row) => row.id);
+    const parkedGoalsForOneOff = (await prisma.goal.findMany({ where: { achievedAt: null }, select: { id: true } })).map((row) => row.id);
+    const archivedForOneOff = (await prisma.account.findMany({ where: { status: "ACTIVE" }, select: { id: true } })).map((row) => row.id);
+    const essentialForOneOff = (await prisma.category.findMany({ where: { isEssentialFixed: true }, select: { id: true } })).map((row) => row.id);
+    await prisma.recurringItem.updateMany({ where: { id: { in: pausedForOneOff } }, data: { active: false } });
+    await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForOneOff } }, data: { achievedAt: civilDate(2000, 1, 1) } });
+    await prisma.account.updateMany({ where: { id: { in: archivedForOneOff } }, data: { status: "ARCHIVED" } });
+    await prisma.category.updateMany({ where: { id: { in: essentialForOneOff } }, data: { isEssentialFixed: false } });
+    try {
+      const main = await prisma.account.create({ data: { name: "Verify OneOff Main", currency: "DOP", type: "CHECKING" } });
+      const fun = await prisma.category.create({ data: { name: "Verify OneOff Fun", kind: "EXPENSE" } });
+      for (const month of [6, 7, 8, 9, 10, 11]) {
+        await prisma.transaction.create({ data: { date: civilDate(2030, month, 1), amount: 20000, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify OneOff pay", source: "MANUAL" } });
+        await prisma.transaction.create({ data: { date: civilDate(2030, month, 16), amount: 20000, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify OneOff pay", source: "MANUAL" } });
+      }
+      const phone = await prisma.recurringItem.create({ data: { name: "Verify OneOff Phone", amount: 1500, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2030, 12, 12), anchorDay: 12, accountId: main.id } });
+      const draft0 = await oPayday.getPaydayCheckinDraft(oContext, decA);
+      const confirmed = await oPayday.confirmPaydayCheckin(
+        {
+          ...decA,
+          accounts: draft0.accounts.filter((a) => !a.readOnly).map((a) => ({ accountId: a.accountId, reportedBalance: a.expectedLedgerBalance, incomeEntered: a.accountId === main.id ? 20000 : 0, incomeNote: null })),
+          goals: [],
+          essentialCategories: [],
+          flexibleCategories: [{ categoryId: fun.id, plannedAmount: 1000 }],
+          includedCarryover: 0,
+          acknowledgedDeficit: true,
+          acknowledgedZeroBuffer: true,
+        },
+        oContext,
+      );
+      if (!confirmed.ok) throw new Error(`One-off income: the Dec 1-15 check-in did not confirm: ${JSON.stringify(confirmed)}`);
+      eq("before any one-off: draft.oneOffIncome is 0", `${draft0.oneOffIncome}:${draft0.oneOffIncomeCount}`, "0:0");
+      // 3,000 spent in the 1,000 budget: the Dashboard headline is over.
+      await prisma.transaction.create({ data: { date: civilDate(2030, 12, 5), amount: 3000, currency: "DOP", type: "EXPENSE", accountId: main.id, categoryId: fun.id, note: "Verify OneOff dinner", source: "MANUAL" } });
+
+      const storedRows = async () => {
+        const checkin = await prisma.paydayCheckin.findFirstOrThrow({
+          where: { ...decA },
+          select: { totalIncome: true, includedCarryover: true, protectedBuffer: true, updatedAt: true, snapshots: { select: { accountId: true, incomeEntered: true, oneOffIncome: true, adoptedIncome: true }, orderBy: { accountId: "asc" } }, allocations: { select: { type: true, plannedAmount: true, recommendedAmount: true, basis: true }, orderBy: [{ type: "asc" }, { plannedAmount: "asc" }] } },
+        });
+        return JSON.stringify(checkin);
+      };
+      // Every reader of Dec 1-15's room, in one go.
+      const readers = async () => {
+        const room = (await oRoom.loadConfirmedRooms([decA], oContext)).get(decAKey)!;
+        const draft = await oPayday.getPaydayCheckinDraft(oContext, decA);
+        const drafted = oPaydayRules.summarizePaydayDraft(draft, oRates);
+        const projections = await oAfford.projectPeriods([decA, decB, janA], { id: main.id, name: main.name, currency: "DOP" }, [{ id: main.id, name: main.name, currency: "DOP" }], oContext);
+        const projected = projections.get(decAKey)!;
+        const outlook = oOutlook.periodOutlook(projected);
+        const summary = await oSummary.getPeriodSummary(periodInfo(decA), oContext as never);
+        const unallocated = oRoomRules.recommendationFor(summary, room)?.unallocated ?? 0;
+        const headline = oHeadline.periodHeadline(summary, unallocated);
+        const verdict = await oAfford.evaluateAffordRequest(
+          { name: "Verify OneOff purchase", currency: "DOP", frequency: "MONTHLY", firstDate: civilDate(2030, 12, 10), accountId: main.id, totalAmount: 100, installments: 1, acknowledged: false },
+          oContext,
+        );
+        if (!verdict.ok) throw new Error(`One-off income: Afford refused: ${verdict.reason}`);
+        const period = verdict.verdict.periods[0];
+        const lines = oRoomRules.roomLines(room);
+        return {
+          room,
+          draft,
+          drafted,
+          projected,
+          later: [projections.get(periodInfo(decB).key)!, projections.get(periodInfo(janA).key)!],
+          outlook,
+          headline,
+          unallocated,
+          period,
+          cardSum: round2(lines.reduce((sum, line) => sum + line.sign * line.amount, 0)),
+          cardOneOff: lines.find((line) => line.key === "oneOff")?.amount ?? 0,
+          estimate: (await oIncome.loadPeriodIncome([decA, decB, janA], "estimate", oContext)),
+          fact: (await oIncome.loadPeriodIncome([decA], "fact", oContext)).get(decAKey)?.total ?? 0,
+        };
+      };
+      const sameRoom = (label: string, r: Awaited<ReturnType<typeof readers>>, available: number) => {
+        const flexibleBreakdown = r.period.breakdown.deciding.check === "flexible" ? r.period.breakdown.deciding : r.period.breakdown.other;
+        eq(
+          `${label}: every reader shows the same room ${available} - the confirmed card's sum, the re-opened check-in, Afford's projection and check, the outlook, the Afford breakdown`,
+          [r.room.available, r.cardSum, r.drafted.available, oAffordRules.roomFromProjection(r.projected).available, r.period.flexible.availableBefore, r.outlook.left, oOutlook.outlookTotal(r.outlook.lines), round2(flexibleBreakdown.after + 100)].join(","),
+          Array(8).fill(available).join(","),
+        );
+      };
+
+      const before = await readers();
+      const rowsBefore = await storedRows();
+      eq("before: Dec 1-15's room is 20,000 - 1,500 - 2,000 = 16,500 with no one-off, unallocated 15,500", `${before.room.available}:${before.room.oneOffIncome}:${before.room.unallocated}:${before.room.buffer}`, "16500:0:15500:2000");
+      sameRoom("before", before, 16500);
+      eq("before: the headline is 2,000 over the budgets with 15,500 of the plan in no budget", `${before.headline.over}:${before.headline.amount}:${before.headline.unbudgetedRoom}`, "true:2000:15500");
+
+      console.log("-- a 5,000.50 bonus marked one-off lands on Dec 8 --");
+      const bonus = await prisma.transaction.create({ data: { date: civilDate(2030, 12, 8), amount: 5000.5, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify OneOff bonus", source: "MANUAL", isOneOffIncome: true } });
+      const after = await readers();
+      eq("after: the confirmed room gains exactly 5,000.50 (16,500 -> 21,500.50), as its own one-off line; income stays the paycheck", `${after.room.available}:${after.room.oneOffIncome}:${after.room.income}:${after.cardOneOff}`, "21500.5:5000.5:20000:5000.5");
+      eq("after: the buffer stays 2,000 - none is kept on one-off income", `${after.room.buffer}:${after.drafted.room.buffer}:${after.period.flexible.buffer}`, "2000:2000:2000");
+      eq("after: the stored check-in (paycheck, buffer, carryover, allocations, snapshots, updatedAt) is untouched", (await storedRows()) === rowsBefore, true);
+      sameRoom("after", after, 21500.5);
+      eq("after: the re-opened check-in carries it as draft.oneOffIncome (one deposit)", `${after.draft.oneOffIncome}:${after.draft.oneOffIncomeCount}:${after.draft.isEditingConfirmed}`, "5000.5:1:true");
+      eq("after: Budgets' and the Dashboard's unallocated grow by it (15,500 -> 20,500.50), and the headline says so", `${after.room.unallocated}:${after.unallocated}:${after.headline.over}:${after.headline.unbudgetedRoom}`, "20500.5:20500.5:true:20500.5");
+      eq("after: Afford's account check for Main has it too (20,000 + 5,000.50 - 1,500 - 2,000), with a one-off line", `${after.period.account.headroomBefore}:${after.period.account.oneOffIncome}:${(after.period.breakdown.deciding.check === "account" ? after.period.breakdown.deciding : after.period.breakdown.other).lines.find((line) => line.key === "oneOff")?.amount}`, "21500.5:5000.5:5000.5");
+      eq("after: the outlook lists it as a one-off line", after.outlook.lines.find((line) => line.key === "oneOff")?.amount, 5000.5);
+      eq("after: nothing projected forward - Dec 16-31 and Jan 1-15 keep the same income and room", JSON.stringify(after.later.map((p) => [p.flexible.income, p.flexible.oneOffIncome ?? 0, oAffordRules.roomFromProjection(p).available])), JSON.stringify(before.later.map((p) => [p.flexible.income, p.flexible.oneOffIncome ?? 0, oAffordRules.roomFromProjection(p).available])));
+      eq("after: the income estimate (what averages read) is unchanged for every period", JSON.stringify([...after.estimate.values()].map((f) => f.total)), JSON.stringify([...before.estimate.values()].map((f) => f.total)));
+      eq("after: the fact basis (the hero's income received) gains it in Dec 1-15", round2(after.fact - before.fact), 5000.5);
+
+      console.log("-- 1,000 of it set aside for the Dec 12 phone bill (earmark) --");
+      const saved = await oTargets.saveEarmarks(
+        { id: bonus.id, accountId: main.id, amount: 5000.5, type: "INCOME", source: "MANUAL", transferDirection: null, date: bonus.date, createdAt: bonus.createdAt, isOneOffIncome: true },
+        [{ occurrenceKey: `${phone.id}:2030-12-12`, amount: 1000 }],
+        oContext,
+      );
+      check("earmark: 1,000 of the bonus set aside for the Dec 12 phone bill", saved.ok);
+      const earmarked = await readers();
+      eq("earmark: only the unearmarked 4,000.50 is one-off income; the phone bill asks 500; the room is unchanged at 21,500.50 (counted once)", `${earmarked.room.oneOffIncome}:${earmarked.room.subscriptions}:${earmarked.room.available}`, "4000.5:500:21500.5");
+      sameRoom("earmark", earmarked, 21500.5);
+      eq("earmark: the stored check-in is still untouched", (await storedRows()) === rowsBefore, true);
+      await prisma.recurringEarmark.deleteMany({ where: { transactionId: bonus.id } });
+
+      console.log("-- edited, then deleted: the room follows live --");
+      await prisma.transaction.update({ where: { id: bonus.id }, data: { amount: 3000 } });
+      const edited = await readers();
+      eq("edited to 3,000: the room is 19,500", `${edited.room.oneOffIncome}:${edited.room.available}`, "3000:19500");
+      sameRoom("edited", edited, 19500);
+      await prisma.transaction.delete({ where: { id: bonus.id } });
+      const removed = await readers();
+      eq("deleted: back to 16,500 with no one-off line", `${removed.room.oneOffIncome}:${removed.room.available}:${removed.cardOneOff}`, "0:16500:0");
+      eq("deleted: the stored check-in never moved", (await storedRows()) === rowsBefore, true);
+
+      console.log("-- a one-off dated Nov 30 counts in Nov 16-30, not Dec 1-15; a payback never counts --");
+      await prisma.transaction.create({ data: { date: civilDate(2030, 11, 30), amount: 700, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify OneOff gift", source: "MANUAL", isOneOffIncome: true } });
+      const dinner = await prisma.transaction.findFirstOrThrow({ where: { accountId: main.id, note: "Verify OneOff dinner" } });
+      await prisma.transaction.create({ data: { date: civilDate(2030, 12, 9), amount: 900, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify OneOff payback", source: "MANUAL", reimbursesTransactionId: dinner.id } });
+      const byPeriod = await oIncome.loadOneOffIncome([novB, decA], oContext);
+      eq("Nov 30's 700 is Nov 16-30's one-off income; Dec 1-15 has none; the payback is not one-off income", `${byPeriod.get(periodInfo(novB).key)?.total}:${byPeriod.get(decAKey)?.total}`, "700:0");
+      eq("the confirmed Dec 1-15 room is still 16,500", (await oRoom.loadConfirmedRooms([decA], oContext)).get(decAKey)?.available, 16500);
+    } finally {
+      await oWipe();
+      await prisma.recurringItem.updateMany({ where: { id: { in: pausedForOneOff } }, data: { active: true } });
+      await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForOneOff } }, data: { achievedAt: null } });
+      await prisma.account.updateMany({ where: { id: { in: archivedForOneOff } }, data: { status: "ACTIVE" } });
+      await prisma.category.updateMany({ where: { id: { in: essentialForOneOff } }, data: { isEssentialFixed: true } });
+    }
+  }
+
+  console.log("\n== the bank's weekly transfer tax: rule, posting, projection, matching, CSV default ==");
+  {
+    // Fictional figures only. Display DOP. Jan 2, 2032 is a Friday: weeks
+    // run Fri Jan 2 - Thu Jan 8 (charged Fri Jan 9), Jan 9 - 15 (charged Jan
+    // 16), Jan 16 - 22 (charged Jan 23), Jan 23 - 29 (charged Jan 30).
+    // Every other active item is paused, every open goal parked and every
+    // other active account archived meanwhile, all restored in the finally.
+    const tRules = await import("../src/lib/transfer-tax");
+    const tAccounts = await import("../src/lib/data/accounts");
+    const tPosting = await import("../src/lib/recurring-posting");
+    const tCommitments = await import("../src/lib/data/period-commitments");
+    const tPosted = await import("../src/lib/data/posted-duplicates");
+    const tImport = await import("../src/lib/data/import");
+    const tAfford = await import("../src/lib/data/afford");
+    const tAffordRules = await import("../src/lib/afford");
+    const tOutlook = await import("../src/lib/period-outlook");
+    const tPayday = await import("../src/lib/data/payday");
+    const tPaydayRules = await import("../src/lib/payday");
+    const { accountSchema, transactionSchema: tTxSchema } = await import("../src/lib/validation");
+    const tRates: RateTable = { rates: { USD: 1, DOP: 60 }, fetchedAt: new Date(), stale: false, source: "bpd", asOf: new Date() };
+    const tContextAt = (today: Date) => ({
+      displayCurrency: "DOP" as const,
+      language: "en" as const,
+      rates: tRates,
+      today,
+      currentPeriod: periodForDate(today),
+      bufferPercent: 10,
+      bufferFloorAmount: 0,
+      bufferFloorCurrency: "DOP",
+    });
+    const jan = (day: number) => civilDate(2032, 1, day);
+    const feb = (day: number) => civilDate(2032, 2, day);
+
+    console.log("-- the rule, pure --");
+    const bases = [6330, 5571.32, 3000, 3995, 4600, 2000, 2000];
+    eq("taxOn: the seven bank charges, 0.20% of each week's base rounded half up to the cent", bases.map((base) => tRules.taxOn(base, 0.2)).join(","), "12.66,11.14,6,7.99,9.2,4,4");
+    eq("taxOn: half a cent rounds up (1,002.50 -> 2.005 -> 2.01; 2.50 -> 0.005 -> 0.01), below half down (1,002.49 -> 2.00498 -> 2.00)", `${tRules.taxOn(1002.5, 0.2)}:${tRules.taxOn(2.5, 0.2)}:${tRules.taxOn(1002.49, 0.2)}`, "2.01:0.01:2");
+    eq("taxOn: the week's total is rounded, never each transfer (3 x 1.25 -> 3.75 x 0.2% = 0.0075 -> 0.01, not 3 x 0.0025 -> 0)", `${tRules.taxOn(3.75, 0.2)}:${[1.25, 1.25, 1.25].map((amount) => tRules.taxOn(amount, 0.2)).reduce((sum, tax) => sum + tax, 0)}`, "0.01:0");
+    eq("taxOn: no base, or no rate, is no tax", `${tRules.taxOn(0, 0.2)}:${tRules.taxOn(500, 0)}`, "0:0");
+    const thuWeek = tRules.transferTaxWeek(jan(8));
+    const friWeek = tRules.transferTaxWeek(jan(9));
+    eq(
+      "transferTaxWeek: a Thursday transfer (Jan 8) is in the week Fri Jan 2 - Thu Jan 8, charged Fri Jan 9; a Friday one (Jan 9) in the next week, charged Jan 16",
+      `${toISODate(thuWeek.start)}..${toISODate(thuWeek.end)}>${toISODate(thuWeek.chargeDay)}|${toISODate(friWeek.start)}..${toISODate(friWeek.end)}>${toISODate(friWeek.chargeDay)}`,
+      "2032-01-02..2032-01-08>2032-01-09|2032-01-09..2032-01-15>2032-01-16",
+    );
+    eq(
+      "weeklyBases: Thursday's row joins its week, Friday's starts the next",
+      JSON.stringify([...tRules.weeklyBases([{ date: jan(2), amount: 4000 }, { date: jan(8), amount: 2330 }, { date: jan(9), amount: 5571.32 }]).entries()]),
+      JSON.stringify([["2032-01-02", 6330], ["2032-01-09", 5571.32]]),
+    );
+    eq(
+      "dueTransferTaxWeeks: from a cursor at Jan 2 on Thu Jan 22, the weeks charged Jan 9 and Jan 16 (Jan 23's not yet)",
+      tRules.dueTransferTaxWeeks(jan(2), jan(22)).map((week) => toISODate(week.chargeDay)).join(","),
+      "2032-01-09,2032-01-16",
+    );
+    eq("initialTransferTaxCursor: turned on on Wed Jan 7, the cursor is that week's Friday, Jan 2", toISODate(tRules.initialTransferTaxCursor(jan(7))), "2032-01-02");
+    eq(
+      "canBeTaxedTransfer: an expense and money sent out yes; income and money coming in no",
+      [{ type: "EXPENSE" }, { type: "EXTERNAL_TRANSFER", transferDirection: "OUT" }, { type: "TRANSFER", transferDirection: "OUT" }, { type: "INCOME" }, { type: "EXTERNAL_TRANSFER", transferDirection: "IN" }, { type: "TRANSFER", transferDirection: "IN" }].map((row) => tRules.canBeTaxedTransfer(row)).join(","),
+      "true,true,true,false,false,false",
+    );
+    eq(
+      "defaultTaxedFromDescription: 'MB a', 'IB a' and 'Pago ACH' lines yes (any case, leading spaces); a card purchase, a deposit, an own-account transfer no",
+      ["MB a Juana Perez", "  ib a Pedro Gomez", "Pago ACH Banco Ficticio", "Compra POS Supermercado Ficticio", "Deposito en efectivo", "Transferencia entre cuentas propias", "MBA Tienda", null].map((text) => tRules.defaultTaxedFromDescription(text)).join(","),
+      "true,true,true,false,false,false,false,false",
+    );
+    const key = tRules.transferTaxKey("acct1", jan(9));
+    eq("transferTaxKey: shaped like an occurrence key, and read back", `${key}|${tRules.isTransferTaxKey(key)}|${tRules.accountIdFromTransferTaxKey(key)}|${toISODate(tRules.chargeDayFromTransferTaxKey(key)!)}|${tRules.isTransferTaxKey("item1:2032-01-09")}`, "transfer-tax:acct1:2032-01-09|true|acct1|2032-01-09|false");
+
+    console.log("-- the Accounts form and the transaction form --");
+    const parsedAccount = accountSchema.safeParse({ name: "X", currency: "DOP", type: "CHECKING", transferTaxEnabled: "true", transferTaxRate: "", transferTaxCategoryId: "none", transferTaxDescription: "" });
+    eq(
+      "accountSchema: switch on, blank rate and description read as the defaults (0.20%, 'Pago Impuesto 0.20 DGII'), 'none' category as none",
+      parsedAccount.success ? `${parsedAccount.data.transferTaxEnabled}:${parsedAccount.data.transferTaxRate}:${parsedAccount.data.transferTaxCategoryId}:${parsedAccount.data.transferTaxDescription}` : "refused",
+      "true:0.2:null:Pago Impuesto 0.20 DGII",
+    );
+    const commaRate = accountSchema.safeParse({ name: "X", currency: "DOP", type: "CHECKING", transferTaxRate: "0,15" });
+    eq("accountSchema: a comma rate reads as 0.15; a form without the setting leaves it alone (undefined)", commaRate.success ? `${commaRate.data.transferTaxRate}:${commaRate.data.transferTaxEnabled}` : "refused", "0.15:undefined");
+    eq("accountSchema: a rate of 0 or above 10% is refused", [accountSchema.safeParse({ name: "X", currency: "DOP", type: "CHECKING", transferTaxRate: "0" }).success, accountSchema.safeParse({ name: "X", currency: "DOP", type: "CHECKING", transferTaxRate: "12" }).success].join(","), "false,false");
+    eq(
+      "transferTaxData: turning the tax on sets the cursor to the week today is in; already on leaves the cursor; nothing sent changes nothing",
+      JSON.stringify([
+        tAccounts.transferTaxData({ transferTaxEnabled: true }, false, jan(7)),
+        tAccounts.transferTaxData({ transferTaxEnabled: true }, true, jan(7)),
+        tAccounts.transferTaxData({}, false, jan(7)),
+      ]),
+      JSON.stringify([{ transferTaxEnabled: true, transferTaxNextWindow: jan(2) }, { transferTaxEnabled: true }, {}]),
+    );
+    const txFlag = (values: Record<string, string>) => {
+      const parsed = tTxSchema.safeParse({ date: "2032-01-05", amount: "100", currency: "DOP", accountId: "acct", categoryId: "", note: "", ...values });
+      return parsed.success ? String(parsed.data.isTaxedTransfer) : "refused";
+    };
+    eq(
+      "transactionSchema: the switch is kept on an expense and on money sent out, dropped on income and on money coming in, left alone when the form did not offer it",
+      [txFlag({ type: "EXPENSE", isTaxedTransfer: "true" }), txFlag({ type: "EXTERNAL_TRANSFER", transferDirection: "OUT", isTaxedTransfer: "true" }), txFlag({ type: "INCOME", isTaxedTransfer: "true" }), txFlag({ type: "EXTERNAL_TRANSFER", transferDirection: "IN", isTaxedTransfer: "true" }), txFlag({ type: "EXPENSE" })].join(","),
+      "true,true,false,false,undefined",
+    );
+
+    const tWipe = async () => {
+      const accounts = (await prisma.account.findMany({ where: { name: { startsWith: "Verify TaxT " } }, select: { id: true } })).map((a) => a.id);
+      await prisma.recurringSettlement.deleteMany({ where: { transaction: { accountId: { in: accounts } } } });
+      await prisma.transaction.deleteMany({ where: { accountId: { in: accounts } } });
+      await prisma.recurringItem.deleteMany({ where: { name: { startsWith: "Verify TaxT " } } });
+      await prisma.account.deleteMany({ where: { id: { in: accounts } } });
+      await prisma.category.deleteMany({ where: { name: { startsWith: "Verify TaxT " } } });
+    };
+    const pausedForTax = (await prisma.recurringItem.findMany({ where: { active: true }, select: { id: true } })).map((row) => row.id);
+    const parkedGoalsForTax = (await prisma.goal.findMany({ where: { achievedAt: null }, select: { id: true } })).map((row) => row.id);
+    const archivedForTax = (await prisma.account.findMany({ where: { status: "ACTIVE" }, select: { id: true } })).map((row) => row.id);
+    await prisma.recurringItem.updateMany({ where: { id: { in: pausedForTax } }, data: { active: false } });
+    await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForTax } }, data: { achievedAt: civilDate(2000, 1, 1) } });
+    await prisma.account.updateMany({ where: { id: { in: archivedForTax } }, data: { status: "ARCHIVED" } });
+    try {
+      const bills = await prisma.category.create({ data: { name: "Verify TaxT Bills", kind: "EXPENSE" } });
+      const shop = await prisma.category.create({ data: { name: "Verify TaxT Shop", kind: "EXPENSE" } });
+      // The tax turned on on Wed Jan 7, 2032, through the form's own write.
+      const main = await prisma.account.create({
+        data: {
+          name: "Verify TaxT Main",
+          currency: "DOP",
+          type: "CHECKING",
+          ...tAccounts.transferTaxData({ transferTaxEnabled: true, transferTaxRate: 0.2, transferTaxCategoryId: bills.id, transferTaxDescription: tRules.DEFAULT_TRANSFER_TAX_DESCRIPTION }, false, jan(7)),
+        } as never,
+      });
+      const savings = await prisma.account.create({ data: { name: "Verify TaxT Savings", currency: "DOP", type: "SAVINGS" } });
+      eq("the account's cursor starts at Fri Jan 2, the week the tax was turned on in", toISODate((await prisma.account.findUniqueOrThrow({ where: { id: main.id } })).transferTaxNextWindow!), "2032-01-02");
+      const expense = (date: Date, amount: number, note: string, taxed: boolean, categoryId: string | null = shop.id) =>
+        prisma.transaction.create({ data: { date, amount, currency: "DOP", type: "EXPENSE", accountId: main.id, categoryId, note, source: "MANUAL", isTaxedTransfer: taxed } });
+      await prisma.transaction.create({ data: { date: jan(1), amount: 50000, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify TaxT pay", source: "MANUAL" } });
+      // Week Jan 2-8: 4,000 + 2,330 (Thursday) taxed = 6,330; a 5,000 card
+      // purchase and a 3,000 own-account transfer not taxed; 9,000 in.
+      await expense(jan(2), 4000, "MB a Juana Perez", true);
+      await expense(jan(8), 2330, "IB a Pedro Gomez", true);
+      await expense(jan(5), 5000, "Compra POS Tienda Ficticia", false);
+      const ownTransferId = crypto.randomUUID();
+      await prisma.$transaction([
+        prisma.transaction.create({ data: { date: jan(6), amount: 3000, currency: "DOP", type: "TRANSFER", transferDirection: "OUT", accountId: main.id, note: "To savings", source: "MANUAL", transferId: ownTransferId } }),
+        prisma.transaction.create({ data: { date: jan(6), amount: 3000, currency: "DOP", type: "TRANSFER", transferDirection: "IN", accountId: savings.id, note: "From main", source: "MANUAL", transferId: ownTransferId } }),
+      ]);
+      await prisma.transaction.create({ data: { date: jan(7), amount: 9000, currency: "DOP", type: "INCOME", accountId: main.id, note: "Verify TaxT gift", source: "MANUAL", isTaxedTransfer: false } });
+      // Week Jan 9-15: Friday's 5,571.32 taxed.
+      await expense(jan(9), 5571.32, "Pago ACH Luz Ficticia", true);
+      // Week Jan 16-22: only the taxed Payment, due Tue Jan 20, posts 2,000.
+      const papi = await prisma.recurringItem.create({ data: { name: "Verify TaxT Papi", amount: 2000, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: jan(20), anchorDay: 20, accountId: main.id, isTaxedTransfer: true } });
+      // Week Jan 23-29: nothing taxed.
+
+      console.log("-- posting: catch-up, one charge per week, repeated and overlapping runs --");
+      const taxRows = () => prisma.transaction.findMany({ where: { accountId: main.id, source: "RECURRING", externalId: { startsWith: "transfer-tax:" } }, orderBy: { date: "asc" } });
+      const [runA, runB] = await Promise.all([tPosting.postDueRecurringItems(jan(24)), tPosting.postDueRecurringItems(jan(24))]);
+      const afterFirst = await taxRows();
+      eq(
+        "Sat Jan 24, two overlapping runs: three weeks charged once each - Jan 9 12.66 (6,330), Jan 16 11.14 (5,571.32), Jan 23 4.00 (the Payment's 2,000)",
+        afterFirst.map((row) => `${toISODate(row.date)}=${num(row.amount)}`).join(","),
+        "2032-01-09=12.66,2032-01-16=11.14,2032-01-23=4",
+      );
+      eq("the two runs together report 3 charges posted, none failed", `${runA.transferTaxesPosted + runB.transferTaxesPosted}:${runA.transferTaxFailed.length + runB.transferTaxFailed.length}`, "3:0");
+      const papiRow = await prisma.transaction.findFirstOrThrow({ where: { accountId: main.id, externalId: `${papi.id}:2032-01-20` } });
+      eq("the taxed Payment's posted Jan 20 row is marked taxed", papiRow.isTaxedTransfer, true);
+      const first = afterFirst[0];
+      eq(
+        "the charge: an expense dated the Friday, in Bills, described 'Pago Impuesto 0.20 DGII', keyed transfer-tax:<account>:<Friday>, Cadence's (RECURRING), not itself taxed",
+        `${first.type}|${toISODate(first.date)}|${first.categoryId === bills.id}|${first.note}|${first.externalId === tRules.transferTaxKey(main.id, jan(9))}|${first.source}|${first.isTaxedTransfer}`,
+        "EXPENSE|2032-01-09|true|Pago Impuesto 0.20 DGII|true|RECURRING|false",
+      );
+      eq("the cursor stands at Jan 23, the week not yet charged", toISODate((await prisma.account.findUniqueOrThrow({ where: { id: main.id } })).transferTaxNextWindow!), "2032-01-23");
+      const again = await tPosting.postDueRecurringItems(jan(24));
+      eq("a third run the same day charges nothing more", `${again.transferTaxesPosted}:${(await taxRows()).length}`, "0:3");
+      const empty = await tPosting.postDueRecurringItems(jan(31));
+      eq("Sat Jan 31: the week Jan 23-29 had nothing taxed - no charge, the cursor still moves on to Jan 30", `${empty.transferTaxesPosted}:${(await taxRows()).length}:${toISODate((await prisma.account.findUniqueOrThrow({ where: { id: main.id } })).transferTaxNextWindow!)}`, "0:3:2032-01-30");
+      eq("a taxed entry added for a week already charged does not charge that week again (the cursor is past it)", (await (async () => {
+        await expense(jan(14), 1000, "MB a Late Entry", true);
+        await tPosting.postDueRecurringItems(jan(31));
+        return (await taxRows()).length;
+      })()), 3);
+
+      console.log("-- the bank's own line matches the estimate (\"It's the posted charge\") --");
+      const bankLine = (date: Date, amount: number) => ({ key: "bank", accountId: main.id, type: "EXPENSE" as const, date, amount, currency: "DOP", categoryId: null, note: "PAGO IMPUESTO 0.20 DGII N TRANS" });
+      const sameDay = (await tPosted.findPostedDuplicates([bankLine(jan(9), 12.66)], tRates)).get("bank");
+      eq(
+        "the bank's 12.66 dated Jan 9 is the posted Jan 9 charge, a firm match labelled with its description",
+        sameDay ? `${sameDay.kind}|${sameDay.posted.id === first.id}|${sameDay.possible}|${sameDay.ambiguous}|${sameDay.posted.label}` : "no match",
+        `recurring|true|false|false|${tRules.DEFAULT_TRANSFER_TAX_DESCRIPTION}`,
+      );
+      const lateLine = (await tPosted.findPostedDuplicates([bankLine(jan(17), 11.14)], tRates)).get("bank");
+      eq("the bank's 11.14 booked a day late (Sat Jan 17) still matches the Jan 16 charge", lateLine ? `${lateLine.kind}|${lateLine.posted.id === afterFirst[1].id}` : "no match", "recurring|true");
+      // The user's "It's the posted charge" for a manual entry of the bank line.
+      const entered = await expense(jan(9), 12.66, "PAGO IMPUESTO 0.20 DGII N TRANS POR $6,330.00", false, bills.id);
+      const kept = await tPosted.keepPostedInsteadOfEntry({ transactionId: entered.id, savedDigest: tPosted.entryDigest(entered), postedId: sameDay!.posted.id }, tRates);
+      const keptRows = await taxRows();
+      eq(
+        "It's the posted charge: the entry is removed, the posted charge stays with its key - one 12.66 row for the week",
+        `${JSON.stringify(kept).slice(0, 12)}|${await prisma.transaction.count({ where: { id: entered.id } })}|${keptRows.length}|${num(keptRows[0].amount)}|${keptRows[0].externalId === tRules.transferTaxKey(main.id, jan(9))}`,
+        `{"ok":true,"|0|3|12.66|true`,
+      );
+
+      console.log("-- projection: a taxed Payment's tax is committed in the period its Friday falls in --");
+      // Today Sat Jan 24; the cursor stands at Jan 30 after the runs above.
+      // Papi's next 2,000 is due Fri Feb 20 (week Feb 20-26, charged Fri Feb
+      // 27, in Feb 16-29) - 4.00.
+      const tToday = jan(24);
+      const tContext = tContextAt(tToday);
+      const febB = { year: 2032, month: 2, period: "B" as const };
+      const febBKey = periodInfo(febB).key;
+      const readProjection = async () => {
+        const commitments = (await tCommitments.loadCommitments([periodInfo(febB)], tContext)).get(febBKey) ?? [];
+        const projected = (await tAfford.projectPeriods([febB], { id: main.id, name: main.name, currency: "DOP" }, [{ id: main.id, name: main.name, currency: "DOP" }], tContext)).get(febBKey)!;
+        const draft = await tPayday.getPaydayCheckinDraft(tContext as never, febB);
+        return {
+          tax: commitments.find((occurrence) => tRules.isTransferTaxKey(occurrence.key)),
+          afford: tAffordRules.roomFromProjection(projected).available,
+          outlook: tOutlook.periodOutlook(projected).left,
+          checkin: tPaydayRules.summarizePaydayDraft(draft, tRates).available,
+          checkinRow: draft.subscriptions.some((row) => tRules.isTransferTaxKey(row.recurringItemId)),
+        };
+      };
+      const taxed = await readProjection();
+      eq(
+        "Feb 16-29 holds an outstanding 4.00 tax occurrence keyed to Feb 27, named by the description",
+        taxed.tax ? `${taxed.tax.key === tRules.transferTaxKey(main.id, feb(27))}|${taxed.tax.amount}|${taxed.tax.status}|${taxed.tax.name}|${toISODate(taxed.tax.dueDate)}` : "none",
+        `true|4|outstanding|${tRules.DEFAULT_TRANSFER_TAX_DESCRIPTION}|2032-02-27`,
+      );
+      await prisma.recurringItem.update({ where: { id: papi.id }, data: { isTaxedTransfer: false } });
+      const untaxed = await readProjection();
+      eq("the check-in lists the tax as its own committed row; with the Payment not taxed there is no tax occurrence and no row", `${taxed.checkinRow}:${untaxed.tax === undefined}:${untaxed.checkinRow}`, "true:true:false");
+      eq(
+        "Afford's room, the outlook and the check-in each have exactly 4.00 less with the Payment taxed",
+        [untaxed.afford - taxed.afford, untaxed.outlook - taxed.outlook, untaxed.checkin - taxed.checkin].map((diff) => round2(diff)).join(","),
+        "4,4,4",
+      );
+      await prisma.recurringItem.update({ where: { id: papi.id }, data: { isTaxedTransfer: true } });
+      // A taxed row entered for next week (Fri Jan 30) joins the projected
+      // week's base with nothing posted for it yet: Jan 30 - Feb 5, charged
+      // Feb 6, in Feb 1-15.
+      await expense(jan(30), 1500, "MB a Ana Ficticia", true);
+      const febA = { year: 2032, month: 2, period: "A" as const };
+      const febAOccurrences = (await tCommitments.loadCommitments([periodInfo(febA)], tContext)).get(periodInfo(febA).key) ?? [];
+      eq("a taxed 1,500 on Fri Jan 30 projects 3.00 charged Feb 6, in Feb 1-15", febAOccurrences.filter((occurrence) => tRules.isTransferTaxKey(occurrence.key)).map((occurrence) => `${toISODate(occurrence.dueDate)}=${occurrence.amount}`).join(","), "2032-02-06=3");
+      const janB = { year: 2032, month: 1, period: "B" as const };
+      const janBOccurrences = (await tCommitments.loadCommitments([periodInfo(janB)], tContext)).get(periodInfo(janB).key) ?? [];
+      eq(
+        "Jan 16-31 counts the two charges posted in it (Jan 16 11.14, Jan 23 4.00) as posted, not again as outstanding",
+        janBOccurrences.filter((occurrence) => tRules.isTransferTaxKey(occurrence.key)).map((occurrence) => `${toISODate(occurrence.dueDate)}=${occurrence.amount}:${occurrence.status}`).join(","),
+        "2032-01-16=11.14:posted,2032-01-23=4:posted",
+      );
+
+      console.log("-- CSV: the bank's transfer lines start out taxed on an account with the tax --");
+      const csvRow = (note: string, amount: number, type: "EXPENSE" | "INCOME" | "EXTERNAL_TRANSFER" = "EXPENSE", extra: Record<string, unknown> = {}) => ({
+        date: "2032-03-03", amount, type, transferDirection: type === "EXTERNAL_TRANSFER" ? ("OUT" as const) : null, note, categoryId: null, importAnyway: true, isExtraordinary: false, yourShare: null, reimburses: null, ...extra,
+      });
+      const csvOn = await prisma.account.create({ data: { name: "Verify TaxT Csv", currency: "DOP", type: "CHECKING", transferTaxEnabled: true, transferTaxNextWindow: civilDate(2032, 2, 27) } });
+      const csvOff = await prisma.account.create({ data: { name: "Verify TaxT Csv Off", currency: "DOP", type: "CHECKING" } });
+      const rowsIn = [csvRow("MB a Juana Perez", 101), csvRow("IB a Pedro Gomez", 102), csvRow("Pago ACH Luz Ficticia", 103, "EXTERNAL_TRANSFER"), csvRow("Compra POS Tienda Ficticia", 104), csvRow("MB a Deposito raro", 105, "INCOME"), csvRow("MB a Cuenta propia", 106, "EXPENSE", { isTaxedTransfer: false })];
+      const importedOn = await tImport.importCsvTransactions({ accountId: csvOn.id, currency: "DOP", rows: rowsIn }, tRates);
+      const importedOff = await tImport.importCsvTransactions({ accountId: csvOff.id, currency: "DOP", rows: rowsIn.slice(0, 1) }, tRates);
+      check("CSV: both imports went through", importedOn.ok && importedOff.ok);
+      const flags = async (accountId: string) => (await prisma.transaction.findMany({ where: { accountId }, orderBy: { amount: "asc" }, select: { isTaxedTransfer: true } })).map((row) => row.isTaxedTransfer).join(",");
+      eq("CSV on a taxed account: MB a / IB a / Pago ACH taxed; a card purchase, income and a row the review un-ticked not", await flags(csvOn.id), "true,true,true,false,false,false");
+      eq("CSV on an account without the tax: nothing is marked taxed", await flags(csvOff.id), "false");
+    } finally {
+      await tWipe();
+      await prisma.recurringItem.updateMany({ where: { id: { in: pausedForTax } }, data: { active: true } });
+      await prisma.goal.updateMany({ where: { id: { in: parkedGoalsForTax } }, data: { achievedAt: null } });
+      await prisma.account.updateMany({ where: { id: { in: archivedForTax } }, data: { status: "ACTIVE" } });
     }
   }
 

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AccountDialog } from "@/components/accounts/account-dialog";
+import type { TransferTaxSetting } from "@/lib/transfer-tax";
 import { OpeningBalanceDialog } from "@/components/accounts/opening-balance-dialog";
 import { StartingBalanceCorrectionDialog } from "@/components/accounts/starting-balance-correction-dialog";
 import { ConfirmDelete } from "@/components/form/confirm-delete";
@@ -27,6 +28,7 @@ export function AccountRowActions({
   account,
   locale,
   today,
+  categories,
 }: {
   account: {
     id: string;
@@ -37,9 +39,12 @@ export function AccountRowActions({
     transactionCount: number;
     otherTransactionCount: number;
     openingBalance: { amount: number; date: Date } | null;
+    transferTax?: TransferTaxSetting;
   };
   locale: Locale;
   today: Date;
+  /** Expense categories for the account form's transfer tax setting. */
+  categories?: { id: string; name: string }[];
 }) {
   const t = getDictionary(locale).accounts;
   const common = getDictionary(locale).common;
@@ -117,11 +122,13 @@ export function AccountRowActions({
           open
           onOpenChange={(next) => !next && setEditing(false)}
           locale={locale}
+          categories={categories}
           values={{
             id: account.id,
             name: account.name,
             type: account.type,
             currency: account.currency,
+            transferTax: account.transferTax,
           }}
         />
       ) : null}

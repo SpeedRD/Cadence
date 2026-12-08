@@ -6,8 +6,11 @@ import {
   deleteAccountIfSafe,
   restoreAccount,
   setOpeningBalance,
+  transferTaxData,
   updateAccount,
 } from "@/lib/data/accounts";
+import { today as todayInAppZone } from "@/lib/date";
+import type { Prisma } from "@/generated/prisma/client";
 import { getSettings, requireAuth } from "@/lib/auth";
 import { getDictionary, isLocale } from "@/lib/i18n";
 import { prisma } from "@/lib/prisma";
@@ -32,7 +35,13 @@ export async function saveAccountAction(
     const updated = await updateAccount(id, values);
     if (!updated.ok) return fail(updated.reason === "currency_locked" ? t.currencyLocked : t.accountNoLongerExists);
   } else {
-    await prisma.account.create({ data: values });
+    const { transferTaxEnabled, transferTaxRate, transferTaxCategoryId, transferTaxDescription, ...plain } = values;
+    await prisma.account.create({
+      data: {
+        ...plain,
+        ...transferTaxData({ transferTaxEnabled, transferTaxRate, transferTaxCategoryId, transferTaxDescription }, false, todayInAppZone()),
+      } as Prisma.AccountUncheckedCreateInput,
+    });
   }
 
   revalidateApp();

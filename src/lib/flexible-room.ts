@@ -2,8 +2,18 @@
  * K4, flexible room for a period (QUANTITIES_MAP.md): what a pay period
  * leaves for flexible categories, one formula over one set of inputs.
  *
- *   available = income + carryover - subscriptions - contributions
- *               - goal plan - essential - buffer - cap
+ *   available = income + one-off income + carryover - subscriptions
+ *               - contributions - goal plan - essential - buffer - cap
+ *
+ * One-off income is the money the user marked one-off (a bonus, a gift, a
+ * sale) that arrived in the period itself, read live from the ledger
+ * (loadOneOffIncome in src/lib/data/period-income.ts) and never stored on a
+ * check-in: a confirmed plan keeps the paychecks it was confirmed with, and
+ * a one-off that lands after it still adds to what the period can spend.
+ * It keeps no protected buffer - the buffer protects the regular pay the
+ * period is planned on (defaultProtectedBuffer in src/lib/payday.ts), which
+ * can come in short; money already received cannot - and it stays out of
+ * every projection and average (K5's estimate).
  *
  * Every screen that says "Available for flexible categories" reads it from
  * here: Step 3 while a check-in is drafted (the draft's figures, "projected"),
@@ -21,6 +31,8 @@ export type FlexibleRoomBasis = "confirmed" | "projected";
 
 export interface FlexibleInput {
   income: number;
+  /** One-off income received in the period (FlexibleRoomInputs.oneOffIncome); absent reads as 0. */
+  oneOffIncome?: number;
   includedCarryover: number;
   subscriptions: number;
   recurringContributions: number;
@@ -46,6 +58,7 @@ export interface FlexibleInput {
 export function availableForFlexibleCategories(input: FlexibleInput): number {
   const projected = round2(
     input.income +
+      (input.oneOffIncome ?? 0) +
       input.includedCarryover -
       input.subscriptions -
       input.recurringContributions -
@@ -59,6 +72,12 @@ export function availableForFlexibleCategories(input: FlexibleInput): number {
 /** K4's inputs, every one in the display currency. */
 export interface FlexibleRoomInputs {
   income: number;
+  /**
+   * One-off income received in the period, each deposit less its earmarked
+   * part (loadOneOffIncome): on top of the check-in's paychecks, with no
+   * buffer kept on it. 0 when none arrived.
+   */
+  oneOffIncome: number;
   /** The carryover the plan counts. A provisional one counts 0 until it settles (see provisionalCarryover). */
   carryover: number;
   subscriptions: number;
@@ -99,6 +118,7 @@ export function flexibleRoomFrom(basis: FlexibleRoomBasis, inputs: FlexibleRoomI
     commitments: round2(inputs.subscriptions + inputs.contributions),
     available: availableForFlexibleCategories({
       income: inputs.income,
+      oneOffIncome: inputs.oneOffIncome,
       includedCarryover: inputs.carryover,
       subscriptions: inputs.subscriptions,
       recurringContributions: inputs.contributions,
@@ -110,7 +130,7 @@ export function flexibleRoomFrom(basis: FlexibleRoomBasis, inputs: FlexibleRoomI
   };
 }
 
-export type RoomLineKey = "income" | "carryover" | "buffer" | "scheduled" | "goals" | "essential" | "cap";
+export type RoomLineKey = "income" | "oneOff" | "carryover" | "buffer" | "scheduled" | "goals" | "essential" | "cap";
 
 /** One term of K4's sum: +1 adds to the room, -1 takes from it; `amount` is never negative. */
 export interface RoomLine {
@@ -121,15 +141,18 @@ export interface RoomLine {
 
 /**
  * K4's available as the short sum the Dashboard's check-in card shows:
- * income (+ carryover) - buffer - scheduled (the period's payments and
+ * income (+ one-off income + carryover) - buffer - scheduled (the period's payments and
  * recurring contributions, `commitments`) - goals - essential fixed - cap.
  * The room's own terms, so they add up to `available` to the cent. A term
  * that is 0, other than income, scheduled and buffer, is left out.
  */
 export function roomLines(
-  room: Pick<FlexibleRoom, "income" | "carryover" | "buffer" | "commitments" | "goalPlan" | "essential" | "cap">,
+  room: Pick<FlexibleRoom, "income" | "carryover" | "buffer" | "commitments" | "goalPlan" | "essential" | "cap"> & {
+    oneOffIncome?: number;
+  },
 ): RoomLine[] {
   const lines: RoomLine[] = [{ key: "income", sign: 1, amount: room.income }];
+  if ((room.oneOffIncome ?? 0) > 0) lines.push({ key: "oneOff", sign: 1, amount: room.oneOffIncome as number });
   if (room.carryover !== 0) lines.push({ key: "carryover", sign: room.carryover > 0 ? 1 : -1, amount: Math.abs(room.carryover) });
   lines.push({ key: "buffer", sign: -1, amount: room.buffer });
   lines.push({ key: "scheduled", sign: -1, amount: room.commitments });

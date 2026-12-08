@@ -127,6 +127,25 @@ model Account {
   status                        AccountStatus                  @default(ACTIVE)
   archivedAt                    DateTime?
   createdAt                     DateTime                       @default(now())
+  /// The bank's weekly tax on outgoing transfers (src/lib/transfer-tax.ts):
+  /// off by default. When on, every Friday the recurring posting run charges
+  /// `transferTaxRate` percent of the Friday-Thursday week's transfers marked
+  /// Transaction.isTaxedTransfer, as one EXPENSE dated that Friday (source
+  /// RECURRING, externalId transferTaxKey), and Afford, the outlook and the
+  /// check-in count the tax that taxed recurring Payments will bring.
+  transferTaxEnabled            Boolean                        @default(false)
+  /// Percent of the week's taxed transfers, e.g. 0.20 for 0.20%.
+  transferTaxRate               Decimal                        @default(0.2) @db.Decimal(6, 4)
+  /// The category the weekly charge is filed under; null leaves it uncategorized.
+  transferTaxCategoryId         String?
+  /// The weekly charge's description (its note).
+  transferTaxDescription        String                         @default("Pago Impuesto 0.20 DGII")
+  /// Posting's cursor: the Friday that starts the next week to charge. Set to
+  /// the week containing the day the tax is turned on; each posted (or empty)
+  /// week moves it on by 7 days with a compare-and-swap, so a week is charged
+  /// once. Null while the tax has never been on.
+  transferTaxNextWindow         DateTime?                      @db.Date
+  transferTaxCategory           Category?                      @relation("TransferTaxCategory", fields: [transferTaxCategoryId], references: [id], onDelete: SetNull)
   transactions                  Transaction[]
   stagedTransactions            StagedTransaction[]
   paydaySnapshots               PaydayAccountSnapshot[]
@@ -159,6 +178,7 @@ model Category {
   recurringItems        RecurringItem[]
   stagedTransactions    StagedTransaction[]
   paydayAllocations     PaydayPlanAllocation[]
+  transferTaxAccounts   Account[]              @relation("TransferTaxCategory")
 
   @@index([kind])
 }
@@ -225,6 +245,13 @@ model Transaction {
   /// the account's own currency, and set back to false by any edit that
   /// converts the amount again. Read by nothing in the app's arithmetic yet.
   isBankFigure            Boolean            @default(false)
+  /// An outgoing transfer the bank's weekly transfer tax applies to (a
+  /// transfer to another person: "MB a ...", "IB a ...", "Pago ACH ..."),
+  /// on an account with Account.transferTaxEnabled. Off by default - card
+  /// purchases, incoming money and transfers to the user's own accounts are
+  /// not taxed - and set by the user, by a CSV row the importer recognises,
+  /// or by posting a taxed recurring Payment. See src/lib/transfer-tax.ts.
+  isTaxedTransfer         Boolean            @default(false)
   createdAt               DateTime           @default(now())
 
   account             Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -356,6 +383,11 @@ model RecurringItem {
   /// under "From Afford" instead of Subscriptions, and re-checks each one
   /// still owing payments against current projections.
   fromAfford           Boolean            @default(false)
+  /// SUBSCRIPTION (a Payment) only: each posted occurrence is a transfer the
+  /// bank's weekly transfer tax applies to (Transaction.isTaxedTransfer), on
+  /// an account with the tax on - so the projections count the tax it will
+  /// bring in the week it lands (src/lib/transfer-tax.ts). Off by default.
+  isTaxedTransfer      Boolean            @default(false)
   categoryId           String?
   /// The account each posted occurrence is charged to. Required for posting.
   accountId            String?

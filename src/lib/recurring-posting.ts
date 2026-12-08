@@ -81,6 +81,18 @@
  * contribution is not trimmed to what the goal still needed - a single one
  * never is, posted or logged by hand.
  *
+ * The bank's weekly transfer tax posts in the same run, after the items (so
+ * a taxed Payment due on a Thursday is in its week's base): for every
+ * account with Account.transferTaxEnabled, each Friday-Thursday week whose
+ * Friday has come and that the account's cursor (transferTaxNextWindow) has
+ * not passed is charged once - transferTaxRate percent of the week's rows
+ * marked isTaxedTransfer, rounded half up on the total (taxOn in
+ * src/lib/transfer-tax.ts) - as one RECURRING expense dated that Friday,
+ * externalId transferTaxKey(account, Friday). The cursor moves on by a
+ * compare-and-swap in the transaction that writes the row, the same claim
+ * the items use; a week with nothing taxed moves it on and writes nothing.
+ * A missed run catches up every week since, oldest first.
+ *
  * Exactly one code path posts: the daily cron route (/api/cron/recurring) and
  * the per-request catch-up in getAppContext() both call postDueRecurringItems.
  * Two overlapping runs can never double-post because each occurrence is
@@ -95,9 +107,9 @@
  * loaded it (the edit form takes the same lock) leaves the item to the next
  * run rather than being overwritten with the figures the run loaded.
  */
-import { exactAmountIn, inAccountCurrency, RatesUnavailableError, refuseZeroAmount, RoundsToZeroError } from "@/lib/account-money";
+import { accountAmount, exactAmountIn, inAccountCurrency, moneyRow, RatesUnavailableError, refuseZeroAmount, RoundsToZeroError } from "@/lib/account-money";
 import { IDENTITY_RATES, convert, ratesFitForWriting, type RateTable } from "@/lib/currency";
-import { startOfDay, toISODate } from "@/lib/date";
+import { addDays, startOfDay, toISODate } from "@/lib/date";
 import { contributionsOnOrBefore, markGoalsReachedByDate, recomputeGoalSaved, savedFromContributions } from "@/lib/goals";
 import { num, round2 } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
@@ -105,6 +117,7 @@ import { getRateTable } from "@/lib/rates";
 import { MAX_OCCURRENCES_PER_ITEM, advanceDate, skipReasonFor, type RecurringSkipReason } from "@/lib/recurring";
 import { manualContributionIdFromTransaction } from "@/lib/transactions";
 import { plannable, recurringExternalId, settlementClaimed } from "@/lib/recurring-settlement";
+import { dueTransferTaxWeeks, taxOn, transferTaxKey, type TransferTaxWeek } from "@/lib/transfer-tax";
 
 import { loadSettlementPlan, type PlannedCharge } from "@/lib/data/recurring-settlement";
 
@@ -176,6 +189,10 @@ export interface RecurringPostingSummary {
    * into a row (R20).
    */
   waitingForRates: WaitingForRatesItem[];
+  /** Weekly transfer-tax charges this run wrote (one per account and week with something taxed). */
+  transferTaxesPosted: number;
+  /** Accounts whose transfer-tax posting threw; the run carries on with the rest. */
+  transferTaxFailed: FailedRecurringItem[];
 }
 
 async function loadDueItems(today: Date) {
@@ -458,6 +475,8 @@ async function postOccurrence(
           note: item.name,
           source: "RECURRING",
           externalId,
+          // A taxed Payment's charge is a taxed transfer in its week's base.
+          isTaxedTransfer: item.kind === "SUBSCRIPTION" && item.isTaxedTransfer,
         },
       });
 
@@ -543,6 +562,8 @@ export async function postDueRecurringItems(
     failed: [],
     itemsCompleted: 0,
     waitingForRates: [],
+    transferTaxesPosted: 0,
+    transferTaxFailed: [],
   };
 
   // Items that can post at all this run. With none - a caught-up database, or
@@ -741,7 +762,89 @@ export async function postDueRecurringItems(
     }
   }
 
+  await postDueTransferTaxes(today, summary);
   return summary;
+}
+
+/**
+ * The bank's weekly transfer tax, for every account with it on: each week
+ * due on `today` (dueTransferTaxWeeks from the account's cursor) is claimed
+ * and, when anything in it was taxed, charged - see the module comment.
+ */
+async function postDueTransferTaxes(today: Date, summary: RecurringPostingSummary): Promise<void> {
+  const accounts = await prisma.account.findMany({
+    where: { transferTaxEnabled: true, status: "ACTIVE", transferTaxNextWindow: { not: null, lte: addDays(today, -7) } },
+    select: { id: true, name: true, currency: true, transferTaxRate: true, transferTaxCategoryId: true, transferTaxDescription: true, transferTaxNextWindow: true },
+  });
+  for (const account of accounts) {
+    try {
+      for (const week of dueTransferTaxWeeks(account.transferTaxNextWindow as Date, today)) {
+        const outcome = await claimTransferTaxWeek(account, week);
+        if (outcome === "lost") break;
+        if (outcome === "posted") summary.transferTaxesPosted += 1;
+      }
+    } catch (error) {
+      summary.transferTaxFailed.push({ id: account.id, name: account.name, error: error instanceof Error ? error.message : String(error) });
+      console.error(`[recurring] transfer tax for "${account.name}" (${account.id}) failed`, error);
+    }
+  }
+}
+
+/**
+ * One account's week: moves the cursor past it (compare-and-swap on the
+ * week's start, so an overlapping run claims it once) and, in the same
+ * transaction, writes the week's charge when its taxed rows come to more
+ * than 0.00 of tax. "lost" when another run claimed it first.
+ */
+async function claimTransferTaxWeek(
+  account: { id: string; currency: string; transferTaxRate: Prisma.Decimal; transferTaxCategoryId: string | null; transferTaxDescription: string },
+  week: TransferTaxWeek,
+): Promise<"posted" | "empty" | "already_posted" | "lost"> {
+  // A row stored before K7 in another currency than its account's is read
+  // at today's rate, as every reader does; only then is a rate needed.
+  const foreign = await prisma.transaction.count({
+    where: { accountId: account.id, isTaxedTransfer: true, date: { gte: week.start, lte: week.end }, currency: { not: account.currency } },
+  });
+  const rates = foreign > 0 ? await getRateTable() : IDENTITY_RATES;
+  return prisma.$transaction(async (tx) => {
+    const moved = await tx.account.updateMany({
+      where: { id: account.id, transferTaxEnabled: true, transferTaxNextWindow: week.start },
+      data: { transferTaxNextWindow: week.chargeDay },
+    });
+    if (moved.count === 0) return "lost" as const;
+    const rows = await tx.transaction.findMany({
+      where: {
+        accountId: account.id,
+        isTaxedTransfer: true,
+        date: { gte: week.start, lte: week.end },
+        OR: [{ type: "EXPENSE" }, { type: { in: ["TRANSFER", "EXTERNAL_TRANSFER"] }, transferDirection: "OUT" }],
+      },
+      select: { amount: true, currency: true, originalAmount: true, originalCurrency: true, rate: true },
+    });
+    const base = round2(rows.reduce((sum, row) => sum + accountAmount(moneyRow(row), account.currency, rates), 0));
+    const tax = taxOn(base, num(account.transferTaxRate));
+    if (tax <= 0) return "empty" as const;
+    const externalId = transferTaxKey(account.id, week.chargeDay);
+    const existing = await tx.transaction.findUnique({
+      where: { source_externalId: { source: "RECURRING", externalId } },
+      select: { id: true },
+    });
+    if (existing) return "already_posted" as const;
+    await tx.transaction.create({
+      data: {
+        date: week.chargeDay,
+        amount: tax,
+        currency: account.currency,
+        type: "EXPENSE",
+        accountId: account.id,
+        categoryId: account.transferTaxCategoryId,
+        note: account.transferTaxDescription,
+        source: "RECURRING",
+        externalId,
+      },
+    });
+    return "posted" as const;
+  });
 }
 
 const SKIP_REASON_TEXT: Record<PostingSkipReason, string> = {
@@ -788,6 +891,11 @@ export function describeRecurringPosting(summary: RecurringPostingSummary): stri
   if (summary.itemsFailed > 0) {
     const details = summary.failed.map((item) => `${item.name}: ${item.error}`).join(", ");
     parts.push(`${plural(summary.itemsFailed, "item")} failed: ${details}`);
+  }
+  if (summary.transferTaxesPosted > 0) parts.push(`${plural(summary.transferTaxesPosted, "weekly transfer tax")} posted`);
+  if (summary.transferTaxFailed.length > 0) {
+    const details = summary.transferTaxFailed.map((account) => `${account.name}: ${account.error}`).join(", ");
+    parts.push(`transfer tax failed for ${details}`);
   }
   return `[recurring] ${summary.today}: ${parts.join("; ")}`;
 }

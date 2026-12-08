@@ -13,7 +13,16 @@
  * each period's pay landed (loadPayLanded), which files them by funding
  * window, and their goals' contributions, which cap them at what each goal
  * still needs.
+ *
+ * The bank's weekly transfer tax (src/lib/transfer-tax.ts) joins them: a
+ * charged week is a posted RECURRING row like any other (its externalId is
+ * transferTaxKey), and each week not charged yet on an account with the tax
+ * on is an outstanding occurrence of its own series, in the period its
+ * Friday falls in (the current one when that Friday has passed), for the tax
+ * on the week's base - the rows already marked taxed in the ledger and the
+ * taxed recurring Payments still to post in it (transferTaxOccurrences).
  */
+import { accountAmount, moneyRow } from "@/lib/account-money";
 import { addDays, toISODate } from "@/lib/date";
 import { num, type DecimalLike } from "@/lib/money";
 import {
@@ -29,7 +38,9 @@ import {
 import { convert } from "@/lib/currency";
 import { nextPeriod, periodForDate, periodInfo, type PeriodInfo } from "@/lib/period";
 import { prisma } from "@/lib/prisma";
-import { dueDateFromOccurrenceKey, itemIdFromOccurrenceKey, SETTLEMENT_LEAD_DAYS } from "@/lib/recurring-settlement";
+import { dueDateFromOccurrenceKey, itemIdFromOccurrenceKey, recurringExternalId, SETTLEMENT_LEAD_DAYS } from "@/lib/recurring-settlement";
+import { advanceDate } from "@/lib/recurring";
+import { taxOn, transferTaxKey, transferTaxSeriesId, weekStartingOn, type TaxedRow } from "@/lib/transfer-tax";
 
 import { loadOccurrenceEarmarks } from "@/lib/data/earmarks";
 import { loadPayLanded } from "@/lib/data/pay-landed";
@@ -91,6 +102,7 @@ export async function loadCommitments(
             remainingOccurrences: true,
             accountId: true,
             goalId: true,
+            isTaxedTransfer: true,
             account: { select: { status: true } },
             goal: { select: { achievedAt: true } },
           },
@@ -244,7 +256,114 @@ export async function loadCommitments(
   // for exactly their keys.
   const keys = [...planned.values()].flat().map((occurrence) => occurrence.key);
   applyEarmarks(planned, await loadOccurrenceEarmarks(keys, context.rates), context.rates);
+  if (scheduleNeeded) {
+    const taxes = await transferTaxOccurrences(periods, walkEnd, items, settledBy, settlementPlan?.posted ?? new Set(), context);
+    for (const occurrence of taxes) {
+      const list = planned.get(occurrence.periodKey);
+      if (!list) continue;
+      list.push(occurrence);
+      list.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+    }
+  }
   return planned;
+}
+
+/**
+ * The weekly transfer tax still to be charged, as outstanding occurrences:
+ * for every active account with the tax on, each week from its cursor
+ * (the first week not charged yet) whose Friday is on or before `walkEnd`,
+ * filed in the period of that Friday, or the current period when the Friday
+ * has passed (a backlog the next posting run charges). Its amount is the tax
+ * (taxOn) on the week's base: the outgoing rows already marked taxed, and
+ * each occurrence of a taxed recurring Payment on the account due in the
+ * week that posting has not written yet and no charge settles or already
+ * stands for - posting
+ * marks the row it writes taxed, so once posted it is counted as a ledger row
+ * instead. A week with nothing taxed has no occurrence. Only periods in
+ * `periods` are filled.
+ */
+async function transferTaxOccurrences(
+  periods: readonly PeriodInfo[],
+  walkEnd: Date,
+  items: readonly (CommitmentItem & { isTaxedTransfer?: boolean })[],
+  settledBy: ReadonlyMap<string, OccurrenceCharge>,
+  posted: ReadonlySet<string>,
+  context: Pick<AppContext, "today" | "rates">,
+): Promise<CommitmentOccurrence[]> {
+  const accounts = await prisma.account.findMany({
+    where: { transferTaxEnabled: true, status: "ACTIVE", transferTaxNextWindow: { not: null, lte: walkEnd } },
+    select: { id: true, currency: true, transferTaxRate: true, transferTaxDescription: true, transferTaxNextWindow: true },
+  });
+  if (accounts.length === 0) return [];
+  const wanted = new Set(periods.map((period) => period.key));
+  const current = periodForDate(context.today);
+  const earliest = accounts.reduce((min, account) => Math.min(min, (account.transferTaxNextWindow as Date).getTime()), Infinity);
+  const ledgerRows = await prisma.transaction.findMany({
+    where: {
+      accountId: { in: accounts.map((account) => account.id) },
+      isTaxedTransfer: true,
+      date: { gte: new Date(earliest), lte: walkEnd },
+      OR: [{ type: "EXPENSE" }, { type: { in: ["TRANSFER", "EXTERNAL_TRANSFER"] }, transferDirection: "OUT" }],
+    },
+    select: { accountId: true, date: true, amount: true, currency: true, originalAmount: true, originalCurrency: true, rate: true },
+  });
+
+  const result: CommitmentOccurrence[] = [];
+  for (const account of accounts) {
+    const rows: TaxedRow[] = ledgerRows
+      .filter((row) => row.accountId === account.id)
+      .map((row) => ({ date: row.date, amount: accountAmount(moneyRow(row), account.currency, context.rates) }));
+    // The taxed Payments' occurrences still to post: from each item's
+    // nextDate (posting has written everything before it), up to its
+    // countdown, leaving out one a charge the user entered already settles.
+    for (const item of items) {
+      if (!item.isTaxedTransfer || item.kind !== "SUBSCRIPTION" || item.accountId !== account.id) continue;
+      let left = item.remainingOccurrences ?? Infinity;
+      for (let due = item.nextDate; due.getTime() <= walkEnd.getTime() && left > 0; due = advanceDate(due, item.frequency, item.anchorDay, item.secondAnchorDay)) {
+        left -= 1;
+        const key = recurringExternalId(item.id, due);
+        // Settled by a charge the user entered, or already posted (a nextDate
+        // moved back onto a posted day): that row is the ledger's to count.
+        if (settledBy.has(key) || posted.has(key)) continue;
+        rows.push({ date: due, amount: convert(item.amount, item.currency, account.currency, context.rates) });
+      }
+    }
+    const rate = num(account.transferTaxRate);
+    for (let week = weekStartingOn(account.transferTaxNextWindow as Date); week.chargeDay.getTime() <= walkEnd.getTime(); week = weekStartingOn(week.chargeDay)) {
+      const backlog = week.chargeDay.getTime() < context.today.getTime();
+      const periodKey = backlog ? current.key : periodForDate(week.chargeDay).key;
+      if (!wanted.has(periodKey)) continue;
+      const base = rows
+        .filter((row) => row.date.getTime() >= week.start.getTime() && row.date.getTime() <= week.end.getTime())
+        .reduce((sum, row) => sum + row.amount, 0);
+      const tax = taxOn(Math.round(base * 100) / 100, rate);
+      if (tax <= 0) continue;
+      result.push({
+        key: transferTaxKey(account.id, week.chargeDay),
+        itemId: transferTaxSeriesId(account.id),
+        name: account.transferTaxDescription,
+        kind: "SUBSCRIPTION",
+        goalId: null,
+        dueDate: week.chargeDay,
+        periodKey,
+        backlog,
+        status: "outstanding",
+        wontPostReason: null,
+        source: "schedule",
+        accountId: account.id,
+        amount: tax,
+        currency: account.currency,
+        sourceAmount: tax,
+        sourceCurrency: account.currency,
+        itemAmount: tax,
+        itemCurrency: account.currency,
+        settledBy: null,
+        earmarked: 0,
+        earmarks: [],
+      });
+    }
+  }
+  return result;
 }
 
 /** One period's occurrences (see planCommitments), in due-date order. */

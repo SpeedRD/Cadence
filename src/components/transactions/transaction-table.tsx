@@ -9,6 +9,8 @@ import type { Option } from "@/components/form/selects";
 import { SourceBadge } from "@/components/source-badge";
 import {
   OneOffIncomeBadge,
+  TaxedTransferBadge,
+  TransferTaxEstimateBadge,
   ReimbursementBadge,
   ReimbursementProgressLine,
   SharedExpenseBadge,
@@ -38,6 +40,7 @@ import { formatDayMonth } from "@/lib/date-format";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { canBeExtraordinary, transactionEditBlock } from "@/lib/transactions";
 import { deleteTransactionAction, setExtraordinaryAction } from "@/server/actions/transactions";
+import { isTransferTaxKey } from "@/lib/transfer-tax";
 import { cn } from "@/lib/utils";
 
 import type { DepositEarmark } from "@/lib/data/earmarks";
@@ -239,6 +242,11 @@ function RowMenuItems({
   );
 }
 
+/** A weekly transfer-tax charge Cadence posted (src/lib/transfer-tax.ts): its estimate, until the bank's line replaces its amount. */
+function isTransferTaxEstimate(row: Pick<TransactionRow, "source" | "externalId">): boolean {
+  return row.source === "RECURRING" && isTransferTaxKey(row.externalId);
+}
+
 function RowBadges({ row, locale, t }: { row: TransactionRow; locale: Locale; t: Dictionary["transactions"] }) {
   return (
     <>
@@ -249,6 +257,8 @@ function RowBadges({ row, locale, t }: { row: TransactionRow; locale: Locale; t:
         </Badge>
       ) : null}
       {row.isOneOffIncome ? <OneOffIncomeBadge locale={locale} /> : null}
+      {isTransferTaxEstimate(row) ? <TransferTaxEstimateBadge locale={locale} /> : null}
+      {row.isTaxedTransfer ? <TaxedTransferBadge locale={locale} /> : null}
       {row.yourShare !== null ? (
         <SharedExpenseBadge yourShare={row.yourShare} currency={row.currency} locale={locale} />
       ) : null}
@@ -353,7 +363,7 @@ function MobileLedger({
                       {enteredAsText(row, t)}
                     </span>
                   ) : null}
-                  {row.isExtraordinary || row.isOneOffIncome || row.yourShare !== null || row.reimburses ? (
+                  {row.isExtraordinary || row.isOneOffIncome || row.isTaxedTransfer || isTransferTaxEstimate(row) || row.yourShare !== null || row.reimburses ? (
                     <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-hint text-muted-foreground">
                       <RowBadges row={row} locale={locale} t={t} />
                     </span>
@@ -500,6 +510,8 @@ export function TransactionTable({
                     {row.categoryName ||
                     row.isExtraordinary ||
                     row.isOneOffIncome ||
+                    row.isTaxedTransfer ||
+                    isTransferTaxEstimate(row) ||
                     row.yourShare !== null ||
                     row.reimbursesTransactionId ? (
                       <span className="flex flex-wrap items-center gap-1.5 text-hint text-muted-foreground">
@@ -622,6 +634,7 @@ export function TransactionTable({
             yourShare: enteredShare(editingPlain),
             reimbursesTransactionId: editingPlain.reimbursesTransactionId,
             isOneOffIncome: editingPlain.isOneOffIncome,
+            isTaxedTransfer: editingPlain.isTaxedTransfer,
             earmarks: depositEarmarks[editingPlain.id] ?? [],
             source: editingPlain.source,
             externalId: editingPlain.externalId,

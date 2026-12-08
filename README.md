@@ -136,6 +136,15 @@ is listed and **adopted**: the check-in records only what is not there yet, so t
 paycheck is never counted twice. Deposits marked one-off or set aside for an upcoming
 payment (see Transactions) are not pay and are listed apart.
 
+One-off income that lands in the period — before or after you confirm — is added to
+the period's room as its own **One-off income** line, on top of the check-in's income.
+It is read live from the deposits marked one-off (editing or deleting one updates it),
+so a confirmed check-in keeps its stored figures untouched; no buffer is kept on it,
+since the buffer protects regular pay that may come in short; and only the part not
+set aside for an upcoming payment counts. Every reader of the room shows it: the
+check-in, Budgets, the Dashboard card and headline, Afford and the outlook. It is
+never projected into later periods or averaged.
+
 ![Payday check-in step 2: the income received into each account, with the salary already in the ledger listed under the checking account and counted as it is, and a freelance payment typed in for savings](screenshots/payday-step-income.png)
 
 ![Payday check-in step 3: protected buffer per account, with the subscriptions each account has to cover (already-paid ones marked) and a picker to move one to another account, the recurring contributions due, an item posting will skip, and the start of the goal roadmap](screenshots/payday-step-buffer.png)
@@ -205,6 +214,11 @@ A few flags change how a row is averaged, never what it is:
   ledger, while budgets and averages read your USD 30 share. Paybacks are logged as
   income linked to the expense, which shows what has come back.
 - **One-off income** — a gift or a refund counts as income but is never projected.
+  In the period it lands in, it adds to the room as its own line (see Payday check-in).
+- **Taxed transfer** — on an account with the transfer tax on (see Accounts), an
+  expense or money sent out can be marked as a transfer the bank taxes. Off by default
+  for an entry by hand; a CSV line the bank describes as a transfer to someone
+  ("MB a …", "IB a …", "Pago ACH …") starts out taxed.
 - **Set aside for an upcoming payment** — a deposit (say USD 200 from a relative
   toward a laptop installment) can be earmarked for one or more upcoming subscription
   payments on the same account. Each payment then asks that much less of the plan
@@ -237,6 +251,18 @@ Nothing from email becomes a transaction until you approve it.
 Checking, savings, cash and other accounts, each in its own currency, with one opening
 balance each. "Correct starting balance" fixes the start of an account that already has
 history; archiving keeps its history.
+
+**Transfer tax** (off by default) is for a bank that charges a weekly tax on transfers
+to other people, such as Banco Popular's 0.20%: a rate, a category (Bills by default)
+and the charge's description. The week runs Friday to Thursday; the tax is the rate on
+the week's total of taxed transfers, rounded half up to the cent, charged the next day.
+Each Friday the recurring posting run writes that charge for the week just ended, marked
+as Cadence's estimate, once per week however often it runs, catching up on missed weeks
+from the week the tax was turned on. When the bank's own line for the same amount comes in
+by hand or CSV, "It's the posted charge" pairs it with the estimate. Recurring payments marked as taxed
+transfers add their tax to the plans (check-in, Afford, outlook) in the period the
+Friday falls in. Card purchases, money coming in and transfers between your own
+accounts are not taxed.
 
 ### Recurring
 

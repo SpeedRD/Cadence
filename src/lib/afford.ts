@@ -260,11 +260,19 @@ export interface PeriodProjection {
      * GOAL rows are in `committed` instead - or nothing is being saved for.
      */
     estimatedGoalFunding: number;
+    /**
+     * The one-off income this account received in the period, less its
+     * earmarked part (loadOneOffIncome): on top of `income`, with no buffer
+     * kept on it (K4). Absent reads as 0.
+     */
+    oneOffIncome?: number;
   };
   /** The whole period across every active account, in the display currency. */
   flexible: {
     currency: string;
     income: number;
+    /** The period's one-off income (K4's oneOffIncome), every account's. Absent reads as 0. */
+    oneOffIncome?: number;
     /** Every active recurring item's occurrences due in the period, whichever account (or none) funds it, plus the period's goal funding - confirmed or, failing that, estimated - like `account.committed`. */
     committed: number;
     /** Every income-receiving account's buffer, summed - the check-in's plannedBuffer. */
@@ -342,6 +350,8 @@ export interface AccountCheck {
   name: string;
   currency: string;
   income: number;
+  /** PeriodProjection.account.oneOffIncome; 0 when none. */
+  oneOffIncome: number;
   committed: number;
   buffer: number;
   /** This account's share of the period's essential fixed spending - see PeriodProjection.account.essentialFixed. */
@@ -351,7 +361,7 @@ export interface AccountCheck {
   incomePeriods: number;
   /** The estimated part of `committed` - see PeriodProjection.account.estimatedGoalFunding. */
   estimatedGoalFunding: number;
-  /** income - committed - essentialFixed - buffer: the room above the buffer before this purchase. */
+  /** income + oneOffIncome - committed - essentialFixed - buffer: the room above the buffer before this purchase. */
   headroomBefore: number;
   /** This purchase's installment(s) due in the period, in the account's currency. */
   installment: number;
@@ -364,6 +374,8 @@ export interface AccountCheck {
 export interface FlexibleCheck {
   currency: string;
   income: number;
+  /** PeriodProjection.flexible.oneOffIncome; 0 when none. */
+  oneOffIncome: number;
   committed: number;
   buffer: number;
   /** The estimated part of `committed` - see PeriodProjection.flexible.estimatedGoalFunding. */
@@ -472,6 +484,7 @@ export function roomFromProjection(projection: PeriodProjection): FlexibleRoom {
   const contributions = projection.flexible.contributions ?? 0;
   return flexibleRoomFrom(projection.confirmed ? "confirmed" : "projected", {
     income: projection.flexible.income,
+    oneOffIncome: projection.flexible.oneOffIncome ?? 0,
     carryover: projection.flexible.carryover ?? 0,
     provisionalCarryover: 0,
     subscriptions: round2(projection.flexible.committed - goalPlan - contributions),
@@ -484,9 +497,11 @@ export function roomFromProjection(projection: PeriodProjection): FlexibleRoom {
   });
 }
 
-/** An account's room above its buffer in a period before any purchase (AccountCheck.headroomBefore): income - committed - essentialFixed - buffer. */
-export function accountHeadroom(account: Pick<PeriodProjection["account"], "income" | "committed" | "essentialFixed" | "buffer">): number {
-  return round2(account.income - account.committed - account.essentialFixed - account.buffer);
+/** An account's room above its buffer in a period before any purchase (AccountCheck.headroomBefore): income + one-off income - committed - essentialFixed - buffer. */
+export function accountHeadroom(
+  account: Pick<PeriodProjection["account"], "income" | "committed" | "essentialFixed" | "buffer" | "oneOffIncome">,
+): number {
+  return round2(account.income + (account.oneOffIncome ?? 0) - account.committed - account.essentialFixed - account.buffer);
 }
 
 /**
@@ -523,6 +538,7 @@ export function evaluateAffordability(input: {
       name: projection.account.name,
       currency: projection.account.currency,
       income: projection.account.income,
+      oneOffIncome: projection.account.oneOffIncome ?? 0,
       committed: projection.account.committed,
       buffer: projection.account.buffer,
       essentialFixed: projection.account.essentialFixed,
@@ -549,6 +565,7 @@ export function evaluateAffordability(input: {
     const flexible: FlexibleCheck = {
       currency: projection.flexible.currency,
       income: projection.flexible.income,
+      oneOffIncome: projection.flexible.oneOffIncome ?? 0,
       committed: projection.flexible.committed,
       buffer: projection.flexible.buffer,
       estimatedGoalFunding: projection.flexible.estimatedGoalFunding,

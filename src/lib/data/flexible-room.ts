@@ -24,6 +24,11 @@
  *   commitments the period's whole commitments (K2), live: what posted is
  *               counted at the ledger's amount, what is still to come at the
  *               schedule's
+ *   one-off     the one-off income dated in the period, live
+ *               (loadOneOffIncome): never part of the stored check-in, so a
+ *               bonus that lands after the confirm, or one edited or
+ *               deleted since, moves the room and leaves every stored row
+ *               as it was
  *
  * and beside them the cushion: the snapshots' reported balances (decision
  * 5.1, option D).
@@ -77,7 +82,7 @@ import { loadBudgetSpent } from "@/lib/data/budget-spending";
 import { loadGoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadPayLanded } from "@/lib/data/pay-landed";
 import { loadCommitments } from "@/lib/data/period-commitments";
-import { loadPayNow } from "@/lib/data/period-income";
+import { loadOneOffIncome, loadPayNow } from "@/lib/data/period-income";
 
 import type { AppContext } from "@/lib/data/context";
 import type { Prisma } from "@/generated/prisma/client";
@@ -357,7 +362,7 @@ export async function loadConfirmedRooms(
   if (checkins.length === 0) return result;
 
   const confirmed = infos.filter((info) => checkins.some((checkin) => periodInfo(checkin).key === info.key));
-  const [budgets, commitments, payNow, payLanded] = await Promise.all([
+  const [budgets, commitments, payNow, payLanded, oneOff] = await Promise.all([
     prisma.budget.findMany({
       where: { OR: confirmed.map((info) => ({ year: info.year, month: info.month, period: info.period })) },
       select: { year: true, month: true, period: true, categoryId: true, amount: true, currency: true },
@@ -371,6 +376,8 @@ export async function loadConfirmedRooms(
     ),
     // Each period's funding window, which the goal money it moved is dated in (S8).
     loadPayLanded(confirmed, context),
+    // The one-off income each period received, on top of its paychecks.
+    loadOneOffIncome(confirmed, context),
   ]);
   const toDisplay = (amount: number, currency: string) => convert(amount, currency, context.displayCurrency, context.rates);
 
@@ -470,6 +477,7 @@ export async function loadConfirmedRooms(
 
     const room = flexibleRoomFrom("confirmed", {
       income,
+      oneOffIncome: oneOff.get(period.key)?.total ?? 0,
       carryover: provisional ? 0 : round2(toDisplay(num(checkin.includedCarryover), checkin.currency)),
       provisionalCarryover,
       subscriptions: commitmentTotal("SUBSCRIPTION"),

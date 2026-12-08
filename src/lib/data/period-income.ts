@@ -13,6 +13,8 @@ import { incomeWindow, periodInfo, type PeriodRef } from "@/lib/period";
 import {
   adoptedWithoutIds,
   incomePeriodFor,
+  isRoomOneOffIncome,
+  oneOffRoomAmount,
   rowCountsAsIncome,
   rowIncome,
   snapshotIncome,
@@ -129,6 +131,82 @@ export async function loadPeriodIncome(
       );
       add(key, snapshot.accountId, amount, snapshot.currency);
     }
+  }
+  return result;
+}
+
+/** One period's one-off income as its room adds it (loadOneOffIncome). */
+export interface OneOffIncomeFigures {
+  /** Per account, in the account's own currency. */
+  byAccount: Map<string, number>;
+  /** Every account's, in the display currency. */
+  total: number;
+  /** How many one-off deposits added something. */
+  count: number;
+}
+
+/**
+ * The one-off income each of `periods` received, keyed by period key: every
+ * row isRoomOneOffIncome admits dated in the period (its own days - one-off
+ * income counts by the day it arrived), each at its unearmarked part
+ * (oneOffRoomAmount over loadDepositCover, the effective earmark the
+ * income estimate and Step 2 also leave out). Read live, so editing or
+ * deleting a one-off deposit moves the room at once; nothing of it is
+ * stored on a check-in. Every account, archived ones too: the money landed.
+ */
+export async function loadOneOffIncome(
+  periods: readonly PeriodRef[],
+  context: Pick<AppContext, "displayCurrency" | "rates" | "today">,
+): Promise<Map<string, OneOffIncomeFigures>> {
+  const infos = periods.map(periodInfo);
+  const result = new Map<string, OneOffIncomeFigures>(
+    infos.map((period) => [period.key, { byAccount: new Map<string, number>(), total: 0, count: 0 }]),
+  );
+  if (infos.length === 0) return result;
+  const rows = await prisma.transaction.findMany({
+    where: {
+      type: "INCOME",
+      isOneOffIncome: true,
+      source: { not: "PAYDAY_CHECKIN" },
+      reimbursesTransactionId: null,
+      OR: infos.map((period) => ({ date: { gte: period.start, lte: period.end } })),
+    },
+    select: {
+      id: true,
+      date: true,
+      type: true,
+      source: true,
+      isOneOffIncome: true,
+      reimbursesTransactionId: true,
+      accountId: true,
+      amount: true,
+      currency: true,
+      originalAmount: true,
+      originalCurrency: true,
+      rate: true,
+      account: { select: { currency: true } },
+      _count: { select: { earmarks: true } },
+    },
+  });
+  const earmarkedRows = rows.filter((row) => row._count.earmarks > 0);
+  const currencyOfRow = new Map(earmarkedRows.map((row) => [row.id, row.currency]));
+  const cover = await loadDepositCover(
+    earmarkedRows.map((row) => row.id),
+    (id) => currencyOfRow.get(id) as string,
+    context,
+  );
+  for (const row of rows) {
+    if (!isRoomOneOffIncome(row)) continue;
+    const figures = result.get(incomePeriodFor(row).key);
+    if (!figures) continue;
+    const accountCurrency = row.account.currency;
+    const whole = round2(accountAmount(moneyRow(row), accountCurrency, context.rates));
+    const earmarked = round2(convert(cover.get(row.id) ?? 0, row.currency, accountCurrency, context.rates));
+    const amount = oneOffRoomAmount(whole, earmarked);
+    if (amount <= 0) continue;
+    figures.byAccount.set(row.accountId, round2((figures.byAccount.get(row.accountId) ?? 0) + amount));
+    figures.total = round2(figures.total + convert(amount, accountCurrency, context.displayCurrency, context.rates));
+    figures.count += 1;
   }
   return result;
 }

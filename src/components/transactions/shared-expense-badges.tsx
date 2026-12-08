@@ -63,6 +63,26 @@ export function OneOffIncomeBadge({ locale }: { locale: Locale }) {
   );
 }
 
+/** A weekly transfer-tax charge Cadence posted (src/lib/transfer-tax.ts): its estimate, until the bank's line takes its place. */
+export function TransferTaxEstimateBadge({ locale }: { locale: Locale }) {
+  const t = getDictionary(locale).transactions;
+  return (
+    <Badge variant="outline" className={BADGE_CLASS} title={t.transferTaxEstimateTitle} data-transfer-tax-estimate>
+      {t.transferTaxEstimateBadge}
+    </Badge>
+  );
+}
+
+/** A row counted toward its account's weekly transfer tax (Transaction.isTaxedTransfer). */
+export function TaxedTransferBadge({ locale }: { locale: Locale }) {
+  const t = getDictionary(locale).transactions;
+  return (
+    <Badge variant="outline" className={BADGE_CLASS} data-taxed-transfer-badge>
+      {t.taxedTransferLabel}
+    </Badge>
+  );
+}
+
 /** How much of the rest has come back so far, re-summed from the linked deposits on every read. */
 export function ReimbursementProgressLine({
   progress,

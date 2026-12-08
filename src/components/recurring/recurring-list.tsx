@@ -385,6 +385,7 @@ export function RecurringList({
             note: editing.note,
             active: editing.active,
             remainingOccurrences: editing.remainingOccurrences,
+            isTaxedTransfer: editing.isTaxedTransfer,
           }}
         />
       ) : null}

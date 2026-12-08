@@ -4,6 +4,7 @@ import { today as todayInAppZone } from "@/lib/date";
 import { num, round2, type DecimalLike } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { balanceSign } from "@/lib/transactions";
+import { initialTransferTaxCursor, isTransferTaxKey, type TransferTaxSetting } from "@/lib/transfer-tax";
 
 import type { AppContext } from "@/lib/data/context";
 import { skipMissedOccurrences } from "@/lib/data/recurring";
@@ -32,6 +33,23 @@ export interface AccountBalance {
   /** Transactions other than the opening balance itself - gates the "Set opening balance" action. */
   otherTransactionCount: number;
   openingBalance: { id: string; amount: number; date: Date } | null;
+  /** The bank's weekly transfer tax on this account (src/lib/transfer-tax.ts). */
+  transferTax: TransferTaxSetting;
+}
+
+/** An account row's transfer tax setting. */
+export function transferTaxSettingOf(account: {
+  transferTaxEnabled: boolean;
+  transferTaxRate: DecimalLike;
+  transferTaxCategoryId: string | null;
+  transferTaxDescription: string;
+}): TransferTaxSetting {
+  return {
+    enabled: account.transferTaxEnabled,
+    rate: num(account.transferTaxRate),
+    categoryId: account.transferTaxCategoryId,
+    description: account.transferTaxDescription,
+  };
 }
 
 /** What the accounts hold together today, in the display currency: their displayBalance summed - the Accounts page's total and the Dashboard's "Money in your accounts". */
@@ -139,6 +157,7 @@ export async function getAccountBalances(
       transactionCount: countsByAccount.get(account.id) ?? 0,
       otherTransactionCount: otherCountsByAccount.get(account.id) ?? 0,
       openingBalance: openingBalanceByAccount.get(account.id) ?? null,
+      transferTax: transferTaxSettingOf(account),
     };
   });
 }
@@ -315,13 +334,45 @@ export type UpdateAccountResult =
  * currency belongs in a new account. The condition is part of the update
  * itself, so a row saved meanwhile is seen.
  */
+/** The transfer tax fields an account form may send; each absent one is left as it is. */
+export interface TransferTaxInput {
+  transferTaxEnabled?: boolean;
+  transferTaxRate?: number;
+  transferTaxCategoryId?: string | null;
+  transferTaxDescription?: string;
+}
+
+/**
+ * The transfer tax columns to write for `input`: the setting as sent and,
+ * when the tax is being turned on (it was off, or the account is new), the
+ * posting cursor set to the week `today` falls in (initialTransferTaxCursor),
+ * so weeks before it - charged by the bank before Cadence knew - are never
+ * posted, and a tax turned off and on again does not back-post the weeks
+ * it was off.
+ */
+export function transferTaxData(input: TransferTaxInput, wasEnabled: boolean, today: Date) {
+  const data: Prisma.AccountUncheckedUpdateManyInput = {};
+  if (input.transferTaxEnabled !== undefined) data.transferTaxEnabled = input.transferTaxEnabled;
+  if (input.transferTaxRate !== undefined) data.transferTaxRate = input.transferTaxRate;
+  if (input.transferTaxCategoryId !== undefined) data.transferTaxCategoryId = input.transferTaxCategoryId;
+  if (input.transferTaxDescription !== undefined) data.transferTaxDescription = input.transferTaxDescription;
+  if (input.transferTaxEnabled === true && !wasEnabled) data.transferTaxNextWindow = initialTransferTaxCursor(today);
+  return data;
+}
+
 export async function updateAccount(
   id: string,
-  values: { name: string; currency: string; type: AccountType },
+  values: { name: string; currency: string; type: AccountType } & TransferTaxInput,
+  today: Date = todayInAppZone(),
 ): Promise<UpdateAccountResult> {
+  const { transferTaxEnabled, transferTaxRate, transferTaxCategoryId, transferTaxDescription, ...plain } = values;
+  const before = await prisma.account.findUnique({ where: { id }, select: { transferTaxEnabled: true } });
   const updated = await prisma.account.updateMany({
     where: { id, OR: [{ currency: values.currency }, { transactions: { none: {} } }] },
-    data: values,
+    data: {
+      ...plain,
+      ...transferTaxData({ transferTaxEnabled, transferTaxRate, transferTaxCategoryId, transferTaxDescription }, before?.transferTaxEnabled ?? false, today),
+    },
   });
   if (updated.count === 1) return { ok: true };
   const exists = await prisma.account.findUnique({ where: { id }, select: { id: true } });
@@ -394,6 +445,10 @@ export interface AccountLedgerRow extends SharedExpenseDetails {
   source: string;
   /** The user marked this income as a one-off - see Transaction.isOneOffIncome. */
   isOneOffIncome: boolean;
+  /** Counted toward the account's weekly transfer tax - see Transaction.isTaxedTransfer. */
+  isTaxedTransfer: boolean;
+  /** A weekly transfer-tax charge Cadence posted as its estimate (src/lib/transfer-tax.ts). */
+  transferTaxEstimate: boolean;
   transferId: string | null;
   transferDirection: string | null;
   note: string | null;
@@ -453,6 +508,8 @@ export async function getAccountLedger(accountId: string, context: AppContext) {
       type: transaction.type,
       source: transaction.source,
       isOneOffIncome: transaction.isOneOffIncome,
+      isTaxedTransfer: transaction.isTaxedTransfer,
+      transferTaxEstimate: transaction.source === "RECURRING" && isTransferTaxKey(transaction.externalId),
       transferId: transaction.transferId,
       transferDirection: transaction.transferDirection,
       note: transaction.note,

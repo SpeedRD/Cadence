@@ -106,6 +106,8 @@ function OutlookPeriod({ outlook, current, locale }: { outlook: PeriodOutlook; c
     switch (line.key) {
       case "income":
         return t.outlookIncome;
+      case "oneOff":
+        return t.outlookOneOff;
       case "carryover":
         return t.outlookCarryover;
       case "essential":

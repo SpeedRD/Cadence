@@ -7,15 +7,15 @@
  * src/lib/afford.ts); nothing is computed a second way. The lines are the
  * check's own terms, so they add up to its figure exactly:
  *
- *   account   income - committed - essentialFixed - buffer = headroomBefore,
+ *   account   income + oneOff - committed - essentialFixed - buffer = headroomBefore,
  *             less the installment = headroomAfter (the account's currency)
- *   flexible  income + carryover - committed - essentialFixed - buffer - cap
+ *   flexible  income + oneOff + carryover - committed - essentialFixed - buffer - cap
  *             = availableBefore (K4), less the installment = availableAfter
  *             (the display currency)
  *
  * A line that is 0 and not one of the always-shown four (income, scheduled,
- * buffer, purchase) is left out: essential fixed spending, carryover and the
- * reconciliation cap appear only when they take part.
+ * buffer, purchase) is left out: one-off income, essential fixed spending,
+ * carryover and the reconciliation cap appear only when they take part.
  */
 import { convert, type RateTable } from "@/lib/currency";
 import { round2 } from "@/lib/money";
@@ -25,7 +25,7 @@ import type { AffordVerdict, PeriodVerdict, ScheduledPayment } from "@/lib/affor
 
 export type BreakdownCheck = "account" | "flexible";
 
-export type BreakdownLineKey = "income" | "carryover" | "scheduled" | "essential" | "purchase" | "buffer" | "cap";
+export type BreakdownLineKey = "income" | "oneOff" | "carryover" | "scheduled" | "essential" | "purchase" | "buffer" | "cap";
 
 export interface BreakdownLine {
   key: BreakdownLineKey;
@@ -110,6 +110,7 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
       ? {
           currency: account.currency,
           income: account.income,
+          oneOff: account.oneOffIncome ?? 0,
           carryover: 0,
           committed: account.committed,
           essential: account.essentialFixed,
@@ -124,6 +125,7 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
       : {
           currency: flexible.currency,
           income: flexible.income,
+          oneOff: flexible.oneOffIncome ?? 0,
           carryover: flexible.carryover,
           committed: flexible.committed,
           essential: flexible.essentialFixed,
@@ -137,6 +139,7 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
         };
 
   const lines: BreakdownLine[] = [{ key: "income", sign: 1, amount: figures.income }];
+  if (figures.oneOff > 0) lines.push({ key: "oneOff", sign: 1, amount: figures.oneOff });
   if (figures.carryover !== 0) lines.push({ key: "carryover", sign: figures.carryover > 0 ? 1 : -1, amount: Math.abs(figures.carryover) });
   lines.push({ key: "scheduled", sign: -1, amount: recorded ? round2(figures.committed + figures.installment) : figures.committed });
   if (figures.essential !== 0) lines.push({ key: "essential", sign: -1, amount: figures.essential });

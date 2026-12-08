@@ -130,7 +130,7 @@ import { loadGoalPeriodPlans, loadGoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadConfirmedRooms, type ConfirmedRoom } from "@/lib/data/flexible-room";
 import { loadOccurrenceEarmarks } from "@/lib/data/earmarks";
 import { loadCommitments } from "@/lib/data/period-commitments";
-import { loadPeriodIncome } from "@/lib/data/period-income";
+import { loadOneOffIncome, loadPeriodIncome } from "@/lib/data/period-income";
 import {
   getCategorySuggestions,
   type ConfirmPaydayCheckinContext,
@@ -619,7 +619,7 @@ export async function projectPeriods(
   const incomeByHistory = new Map<string, PeriodIncome[]>();
   const periods = refs.map(periodInfo);
   const commitmentsByPeriod = await loadCommitments(periods, context, { excludeItemId: options.excludeItemId });
-  const [scheduled, essentials, goalPlans, confirmedRooms, bufferAccounts] = await Promise.all([
+  const [scheduled, essentials, goalPlans, confirmedRooms, bufferAccounts, oneOffIncome] = await Promise.all([
     loadScheduledCommitments(periods, accounts, context, commitmentsByPeriod, options.ignoreCheckins),
     loadEssentialFixed(periods, suggestionRefFor, context),
     loadGoalPeriodPlans(periods, context, { commitments: commitmentsByPeriod }),
@@ -627,6 +627,9 @@ export async function projectPeriods(
       ? new Map<string, ConfirmedRoom>()
       : loadConfirmedRooms(periods, context, { commitments: commitmentsByPeriod }),
     loadCheckinBufferAccounts(),
+    // The one-off income each period received (K4's oneOffIncome): on top of
+    // the projected or confirmed pay, with no buffer, never averaged.
+    loadOneOffIncome(periods, context),
     ...[...histories.entries()].map(async ([key, history]) => {
       incomeByHistory.set(key, await loadHistoryIncome(history, accounts, context));
     }),
@@ -768,6 +771,7 @@ export async function projectPeriods(
     let periodBuffer = 0;
     let own: PeriodProjection["account"] | null = null;
     const allAccounts: PeriodProjection["account"][] = [];
+    const periodOneOff = oneOffIncome.get(period.key);
     for (const [index, { account, income, hasIncome, scheduledCommitted, buffer }] of figures.entries()) {
       const estimatedGoalFunding = estimatedByAccount.get(account.id) ?? 0;
       periodIncome += convert(income.amount, account.currency, context.displayCurrency, context.rates);
@@ -797,6 +801,7 @@ export async function projectPeriods(
         basis: room ? "confirmed" : hasIncome ? "average" : "none",
         incomePeriods: income.periods,
         estimatedGoalFunding,
+        oneOffIncome: periodOneOff?.byAccount.get(account.id) ?? 0,
       };
       allAccounts.push(figure);
       if (account.id === chosen.id) own = figure;
@@ -811,6 +816,7 @@ export async function projectPeriods(
         ? {
             currency: context.displayCurrency,
             income: room.income,
+            oneOffIncome: room.oneOffIncome,
             committed: round2(room.commitments + room.goalPlan),
             buffer: room.buffer,
             estimatedGoalFunding: 0,
@@ -826,6 +832,7 @@ export async function projectPeriods(
         : {
             currency: context.displayCurrency,
             income: round2(periodIncome),
+            oneOffIncome: periodOneOff?.total ?? 0,
             committed: round2((commitments?.total ?? 0) + periodEstimated),
             buffer: round2(periodBuffer),
             estimatedGoalFunding: periodEstimated,

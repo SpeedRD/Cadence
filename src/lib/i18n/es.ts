@@ -635,6 +635,10 @@ export const es = {
     keepAsNormal: "Dejar como normal",
     appliedExtraordinary: "Gasto único",
     appliedNormal: "Gasto normal",
+    taxedTransferLabel: "Transferencia gravada",
+    taxedTransferHint: "Una transferencia a otra persona: cuenta para el impuesto semanal a transferencias de esta cuenta.",
+    transferTaxEstimateBadge: "Estimado",
+    transferTaxEstimateTitle: "El estimado de Cadence del impuesto semanal del banco a las transferencias",
     // Ingreso único (un regalo, una venta, un reembolso) - ver Transaction.isOneOffIncome.
     oneOffIncomeBadge: "Ingreso único",
     oneOffIncomeLabel: "Ingreso único",
@@ -715,6 +719,14 @@ export const es = {
   },
   accounts: {
     title: "Cuentas",
+    transferTaxLabel: "Impuesto a transferencias",
+    transferTaxHint:
+      "El impuesto semanal del banco sobre las transferencias a otras personas. Cadence registra su estimado cada viernes y lo cuenta en tus planes.",
+    transferTaxRateLabel: "Tasa (%)",
+    transferTaxCategoryLabel: "Categoría",
+    transferTaxDescriptionLabel: "Descripción",
+    transferTaxSchedule: "Semanal, de viernes a jueves; se cobra al día siguiente (viernes), redondeado al centavo sobre el total de la semana.",
+    transferTaxBadge: (rate: string) => `Impuesto a transferencias ${rate}%`,
     acrossAccounts: (net: string, count: number) =>
       `${net} en ${count} cuenta${count === 1 ? "" : "s"}`,
     whereMoneySits: "Dónde está tu dinero.",
@@ -854,6 +866,10 @@ export const es = {
     outlookIncomeConfirmed: "confirmado en el chequeo",
     outlookIncomeAverage: (periods: number) =>
       periods === 0 ? "sin ingresos en períodos de pago anteriores" : `promedio de los últimos ${periods} período${periods === 1 ? "" : "s"} de pago`,
+    outlookOneOff: "Ingreso extraordinario",
+    taxedTransferLabel: "Transferencia gravada",
+    taxedTransferHint:
+      "Cada pago es una transferencia a otra persona: cuenta para el impuesto semanal a transferencias de esta cuenta, y los planes cuentan ese impuesto.",
     outlookCarryover: "Remanente del período anterior",
     outlookPayments: (count: number) => `Pagos (${count})`,
     outlookAffordPlans: (count: number) => `Planes de ¿Me alcanza? (${count})`,
@@ -1107,6 +1123,7 @@ export const es = {
     breakdownIncomeConfirmed: "confirmado en el chequeo",
     breakdownIncomeAverage: "promedio de períodos de pago anteriores",
     breakdownIncomeNone: "sin ingresos en períodos de pago anteriores",
+    breakdownOneOff: "Ingreso extraordinario",
     breakdownCarryover: "Remanente del período anterior",
     breakdownScheduled: (count: number) => `Pagos ya programados (${count})`,
     breakdownScheduledShow: "Ver la lista",
@@ -1827,6 +1844,9 @@ export const es = {
       `${amount} sin gastar hasta ahora del presupuesto anterior. El periodo anterior aún no termina, así que es provisional: el plan no cuenta nada de esto ahora y cuenta lo que ese periodo realmente deje cuando termine.`,
     carryoverIncluded: "Incluir en este plan",
     summaryIncome: "Ingreso",
+    summaryOneOffIncome: "Ingreso extraordinario",
+    summaryOneOffIncomeHint: (count: number) =>
+      `${count === 1 ? "1 depósito marcado" : `${count} depósitos marcados`} como ingreso único en este período, sumado aparte del cobro; no se le reserva colchón`,
     summaryCarryover: "Remanente incluido",
     summaryCarryoverProvisional: (amount: string) => `${amount} provisional - se cuenta cuando termine el periodo anterior`,
     carryoverAdjusted: (by: string, period: string) =>

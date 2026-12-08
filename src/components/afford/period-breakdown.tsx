@@ -68,6 +68,8 @@ export function PeriodBreakdownView({
     switch (line.key) {
       case "income":
         return t.breakdownIncome;
+      case "oneOff":
+        return t.breakdownOneOff;
       case "carryover":
         return t.breakdownCarryover;
       case "scheduled":

@@ -69,6 +69,8 @@ export interface RecurringFormValues {
    * while it still explains the date (see recurringSchema).
    */
   anchorDay?: number | null;
+  /** A Payment whose charges are transfers the account's weekly transfer tax applies to (RecurringItem.isTaxedTransfer). */
+  isTaxedTransfer?: boolean;
 }
 
 export function RecurringDialog({
@@ -146,6 +148,9 @@ export function RecurringDialog({
   // D46: a typed date before today counts the dates before today as already
   // paid unless the user says they are missing from the accounts.
   const [postPast, setPostPast] = useState(false);
+  // "Taxed transfer" (RecurringItem.isTaxedTransfer, src/lib/transfer-tax.ts):
+  // a Payment on an account with the weekly transfer tax on. Off by default.
+  const [isTaxedTransfer, setIsTaxedTransfer] = useState(values.isTaxedTransfer ?? false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
@@ -153,6 +158,7 @@ export function RecurringDialog({
       setRoomInputs(initialRoomInputs());
       setRoom(null);
       setPostPast(false);
+      setIsTaxedTransfer(values.isTaxedTransfer ?? false);
     }
   }
   const updateRoomInputs = (patch: Partial<RoomInputs>) =>
@@ -451,6 +457,18 @@ export function RecurringDialog({
             common={common}
           />
         </Field>
+      ) : null}
+
+      {/* Absent - no hidden field - where not offered: the stored flag is left as it is. */}
+      {!isContribution && accounts.find((account) => account.id === roomInputs.accountId)?.transferTaxEnabled === true ? (
+        <div className="grid gap-1.5" data-taxed-transfer>
+          <input type="hidden" name="isTaxedTransfer" value={isTaxedTransfer ? "true" : "false"} />
+          <label className="flex items-center gap-2.5 text-sm">
+            <Switch checked={isTaxedTransfer} onCheckedChange={setIsTaxedTransfer} />
+            {t.taxedTransferLabel}
+          </label>
+          <p className="text-xs text-muted-foreground">{t.taxedTransferHint}</p>
+        </div>
       ) : null}
 
       <Field label={common.note} htmlFor="recurring-note">

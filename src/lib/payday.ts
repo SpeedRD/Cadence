@@ -143,7 +143,8 @@ export function draftAccountBuffers(
 
 /**
  * K4 over a check-in being drafted (src/lib/flexible-room.ts, "projected"):
- * the income typed in Step 2, the carryover switched on in Step 3, the
+ * the income typed in Step 2, the one-off income the period has received
+ * (PaydayCheckinDraft.oneOffIncome), the carryover switched on in Step 3, the
  * period's whole commitments, the goal and essential rows as they stand, the
  * per-account buffers and the reconciliation cap Step 3 shows, and Step 1's
  * reported balances as the cushion. A carryover from a period that has not
@@ -153,6 +154,8 @@ export function draftAccountBuffers(
  */
 export function draftFlexibleRoom(input: {
   totalIncome: number;
+  /** One-off income received in the period (PaydayCheckinDraft.oneOffIncome); absent reads as 0. */
+  oneOffIncome?: number;
   includedCarryover: number;
   carryoverProvisional: boolean;
   availableCarryover: number;
@@ -169,6 +172,7 @@ export function draftFlexibleRoom(input: {
   const cap = input.buffers.reconciliationGap;
   return flexibleRoomFrom("projected", {
     income: input.totalIncome,
+    oneOffIncome: input.oneOffIncome ?? 0,
     carryover: input.carryoverProvisional ? 0 : input.includedCarryover,
     provisionalCarryover: input.carryoverProvisional && included ? input.availableCarryover : 0,
     subscriptions: input.subscriptionsTotal,
@@ -212,6 +216,7 @@ export function summarizePaydayDraft(draft: PaydayCheckinDraft, rates: RateTable
   const buffers = draftAccountBuffers(draft, rates);
   const room = draftFlexibleRoom({
     totalIncome,
+    oneOffIncome: draft.oneOffIncome ?? 0,
     includedCarryover: draft.includedCarryover,
     carryoverProvisional: draft.carryoverProvisional ?? false,
     availableCarryover: draft.availableCarryover,

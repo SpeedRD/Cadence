@@ -13,6 +13,8 @@ export interface Option {
   name: string;
   color?: string | null;
   currency?: string;
+  /** An account with the bank's weekly transfer tax on (Account.transferTaxEnabled): its forms offer "Taxed transfer". */
+  transferTaxEnabled?: boolean;
 }
 
 export function AccountSelect({

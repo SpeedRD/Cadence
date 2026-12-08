@@ -12,6 +12,7 @@
  * repeats this same recomputation before persisting, so nothing the client
  * sends is trusted as a "recommended" figure.
  */
+import { isTransferTaxKey } from "@/lib/transfer-tax";
 import { getSettings } from "@/lib/auth";
 import { comparableHistory, HISTORY_PERIODS } from "@/lib/history-window";
 import { addDays } from "@/lib/date";
@@ -70,7 +71,7 @@ import type { z } from "zod";
 
 import { getAccountBalances, ledgerAt } from "@/lib/data/accounts";
 import { loadPayLanded } from "@/lib/data/pay-landed";
-import { ledgerDepositsTotal, ledgerDepositsVersion, loadLedgerDeposits, type LedgerDeposit } from "@/lib/data/period-income";
+import { ledgerDepositsTotal, ledgerDepositsVersion, loadLedgerDeposits, loadOneOffIncome, type LedgerDeposit } from "@/lib/data/period-income";
 import { goalPeriodPlans, loadGoalPeriodPlans, loadGoalPlanHolds, type GoalPeriodPlan, type GoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadBudgetSpent } from "@/lib/data/budget-spending";
 import { loadHistoryBounds } from "@/lib/data/history-window";
@@ -383,6 +384,18 @@ export interface PaydayCheckinDraft {
    * fresh check-in.
    */
   incomeAdjustment: IncomeAdjustment | null;
+  /**
+   * The one-off income the plan period has received so far, in the display
+   * currency (loadOneOffIncome in src/lib/data/period-income.ts): deposits
+   * marked one-off dated in the period, each less its earmarked part. Added
+   * to the room on top of the paychecks as its own line, with no buffer on
+   * it, and never stored on the check-in - so it is the same live figure
+   * before and after confirming. 0 when none arrived. Absent on a
+   * hand-built draft reads as 0.
+   */
+  oneOffIncome: number;
+  /** How many one-off deposits make up `oneOffIncome`. */
+  oneOffIncomeCount: number;
   /**
    * The deposits Step 2 lists, as a version (ledgerDepositsVersion):
    * confirming sends it back and is refused when they changed since - one
@@ -957,6 +970,7 @@ export async function getPaydayCheckinDraft(
     existingBudgetRows,
     goalPlans,
     ledgerDeposits,
+    oneOffIncome,
   ] = await Promise.all([
     // Every account, not only the active ones: a check-in that recorded income
     // for an account archived since must keep showing it, or that income
@@ -983,6 +997,7 @@ export async function getPaydayCheckinDraft(
     }),
     goalPeriodPlans(plan, context),
     loadLedgerDeposits(planRef, context),
+    loadOneOffIncome([planRef], context),
   ]);
 
   // Category budgets already saved for the plan period - set by hand on the
@@ -1277,6 +1292,8 @@ export async function getPaydayCheckinDraft(
     carryoverSettlesAfter: carryover.settlesAfter,
     carryoverAdjustment,
     incomeAdjustment,
+    oneOffIncome: oneOffIncome.get(plan.key)?.total ?? 0,
+    oneOffIncomeCount: oneOffIncome.get(plan.key)?.count ?? 0,
     depositsVersion: ledgerDepositsVersion(ledgerDeposits.byAccount, activeAccountIds),
     checkinVersion: existing ? existing.updatedAt.toISOString() : null,
     today: context.today,
@@ -1411,6 +1428,7 @@ export async function confirmPaydayCheckin(
     carryover,
     existingCheckin,
     goalPlans,
+    oneOffIncome,
   ] = await Promise.all([
     getAccountBalances(context, { status: "ALL" }),
     getPeriodSummary(plan, context),
@@ -1441,6 +1459,10 @@ export async function confirmPaydayCheckin(
       },
     }),
     goalPeriodPlans(plan, context),
+    // The one-off income the period received (draft.oneOffIncome): the room
+    // Step 3 showed adds it, so the deficit acknowledgement and the cap's
+    // scaling are measured on the same figure. Never stored.
+    loadOneOffIncome([planRef], context),
   ]);
   // Only an active account can be edited; the rest are carried as they stand.
   const liveAccountById = new Map(
@@ -1687,6 +1709,7 @@ export async function confirmPaydayCheckin(
 
   const available = availableForFlexibleCategories({
     income: round2(totalIncome + archivedIncomeMoved),
+    oneOffIncome: oneOffIncome.get(plan.key)?.total ?? 0,
     includedCarryover: carryoverProvisional ? 0 : includedCarryover,
     subscriptions: subscriptionsTotal,
     recurringContributions: contributionsTotal,
@@ -1900,7 +1923,8 @@ export async function confirmPaydayCheckin(
       ...subscriptionDrafts.map((item) => ({
         paydayCheckinId: checkin.id,
         type: "SUBSCRIPTION" as const,
-        recurringItemId: item.recurringItemId,
+        // A weekly transfer tax is a series, not a RecurringItem.
+        recurringItemId: isTransferTaxKey(item.recurringItemId) ? null : item.recurringItemId,
         accountId: item.accountId,
         recommendedAmount: item.nativeAmount,
         plannedAmount: item.nativeAmount,

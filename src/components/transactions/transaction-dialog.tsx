@@ -34,6 +34,7 @@ import { canBeEarmarked, defaultEarmarkAmount, offeredTo, stillAskedOf, type Ear
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { parseAmountInput, round2 } from "@/lib/money";
 import { canBeOneOffIncome, canBeSharedExpense } from "@/lib/transactions";
+import { canBeTaxedTransfer } from "@/lib/transfer-tax";
 import { saveTransactionAction } from "@/server/actions/transactions";
 
 import type { OpenSharedExpense } from "@/lib/data/transactions";
@@ -55,6 +56,8 @@ export interface TransactionFormValues {
   reimbursesTransactionId?: string | null;
   /** The user marked this income as a one-off (Transaction.isOneOffIncome), when editing one. */
   isOneOffIncome?: boolean;
+  /** The bank's weekly transfer tax applies to this row (Transaction.isTaxedTransfer), when editing one. */
+  isTaxedTransfer?: boolean;
   /** What this deposit is set aside for (RecurringEarmark), in its account's currency, when editing one. */
   earmarks?: { occurrenceKey: string; amount: number }[];
   /** With externalId, lets canBeSharedExpense decide whether the share switch is offered; a new row is MANUAL. */
@@ -173,6 +176,11 @@ export function TransactionDialog({
   // shared expense is already left out of income averages by its link, so the
   // switch is offered only while no expense is picked (canBeOneOffIncome).
   const [isOneOffIncome, setIsOneOffIncome] = useState(values.isOneOffIncome ?? false);
+  // "Taxed transfer" (Transaction.isTaxedTransfer, src/lib/transfer-tax.ts):
+  // offered only while the account has the weekly transfer tax on, on money
+  // leaving it, and never on a row Cadence posted. Off by default - the user
+  // turns it on for transfers to other people.
+  const [isTaxedTransfer, setIsTaxedTransfer] = useState(values.isTaxedTransfer ?? false);
   const [reimbursesId, setReimbursesId] = useState(values.reimbursesTransactionId ?? "none");
   const canFlagOneOffIncome = canBeOneOffIncome({
     type,
@@ -212,6 +220,10 @@ export function TransactionDialog({
       },
       adoptedWindows,
     );
+  const canFlagTaxedTransfer =
+    accounts.find((account) => account.id === accountId)?.transferTaxEnabled === true &&
+    (values.source ?? "MANUAL") !== "RECURRING" &&
+    canBeTaxedTransfer({ type, transferDirection: type === "EXTERNAL_TRANSFER" ? direction : null });
   const canEarmark =
     !adopted &&
     canBeEarmarked({
@@ -303,6 +315,7 @@ export function TransactionDialog({
       setType(values.type ?? "EXPENSE");
       setIsShared(values.yourShare != null);
       setIsOneOffIncome(values.isOneOffIncome ?? false);
+      setIsTaxedTransfer(values.isTaxedTransfer ?? false);
       setReimbursesId(values.reimbursesTransactionId ?? "none");
       setChosenCurrency(values.currency ?? CURRENCIES[0]);
       setCurrencyTouched(false);
@@ -627,6 +640,20 @@ export function TransactionDialog({
             {t.oneOffIncomeLabel}
           </label>
           <p className="text-xs text-muted-foreground">{t.oneOffIncomeHint}</p>
+        </div>
+      ) : null}
+
+      {/* Taxed transfer (Transaction.isTaxedTransfer): counts toward the
+          account's weekly transfer tax. Absent - no hidden field - where it
+          is not offered, so the stored flag is left as it is. */}
+      {canFlagTaxedTransfer ? (
+        <div className="grid gap-1.5" data-taxed-transfer>
+          <input type="hidden" name="isTaxedTransfer" value={isTaxedTransfer ? "true" : "false"} />
+          <label className="flex items-center gap-2.5 text-sm">
+            <Switch checked={isTaxedTransfer} onCheckedChange={setIsTaxedTransfer} />
+            {t.taxedTransferLabel}
+          </label>
+          <p className="text-xs text-muted-foreground">{t.taxedTransferHint}</p>
         </div>
       ) : null}
 

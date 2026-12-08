@@ -85,6 +85,8 @@ export interface TransactionRow extends SharedExpenseDetails {
   isExtraordinary: boolean;
   /** The user marked this income as a one-off - see Transaction.isOneOffIncome. */
   isOneOffIncome: boolean;
+  /** An outgoing transfer the bank's weekly transfer tax applies to - see Transaction.isTaxedTransfer. */
+  isTaxedTransfer: boolean;
   /** The shared expense this INCOME row pays back, or null - see Transaction.reimbursesTransactionId. */
   reimbursesTransactionId: string | null;
   note: string | null;
@@ -222,6 +224,7 @@ export async function listTransactions(
         : null,
       isExtraordinary: transaction.isExtraordinary,
       isOneOffIncome: transaction.isOneOffIncome,
+      isTaxedTransfer: transaction.isTaxedTransfer,
       createdAt: transaction.createdAt,
       reimbursesTransactionId: transaction.reimbursesTransactionId,
       note: transaction.note,

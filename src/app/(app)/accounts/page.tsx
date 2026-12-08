@@ -23,6 +23,7 @@ import { balancesTotal, getAccountBalances, type AccountBalance } from "@/lib/da
 import { getAppContext } from "@/lib/data/context";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import { labelFor } from "@/lib/labels";
+import { prisma } from "@/lib/prisma";
 
 export const metadata = { title: "Accounts - Cadence" };
 
@@ -30,9 +31,11 @@ export default async function AccountsPage() {
   const context = await getAppContext();
   const t = getDictionary(context.language).accounts;
   const common = getDictionary(context.language).common;
-  const [active, archived] = await Promise.all([
+  const [active, archived, categories] = await Promise.all([
     getAccountBalances(context, { status: "ACTIVE" }),
     getAccountBalances(context, { status: "ARCHIVED" }),
+    // For the account form's transfer tax setting.
+    prisma.category.findMany({ where: { kind: "EXPENSE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
   const net = balancesTotal(active);
 
@@ -49,6 +52,7 @@ export default async function AccountsPage() {
           <AccountDialog
             values={{ currency: context.displayCurrency }}
             locale={context.language}
+            categories={categories}
             trigger={
               // Below sm, while there is an active list, this lives as the
               // list's last row instead (AccountsTable's addRow).
@@ -69,6 +73,7 @@ export default async function AccountsPage() {
             <AccountDialog
               values={{ currency: context.displayCurrency }}
               locale={context.language}
+              categories={categories}
               trigger={<Button size="sm">{t.addFirstAccount}</Button>}
             />
           }
@@ -90,10 +95,12 @@ export default async function AccountsPage() {
                 t={t}
                 common={common}
                 today={context.today}
+                categories={categories}
                 addRow={
                   <AccountDialog
                     values={{ currency: context.displayCurrency }}
                     locale={context.language}
+                    categories={categories}
                     trigger={
                       <Button variant="ghost" className="w-full justify-start rounded-none px-2">
                         <Plus className="size-3.5" />
@@ -136,6 +143,7 @@ function AccountsTable({
   common,
   today,
   addRow,
+  categories,
 }: {
   accounts: AccountBalance[];
   displayCurrency: string;
@@ -150,6 +158,7 @@ function AccountsTable({
    * table's own footer band; hidden from sm up, where the header has it.
    */
   addRow?: React.ReactNode;
+  categories?: { id: string; name: string }[];
 }) {
   return (
     <Card className="py-0">
@@ -206,7 +215,7 @@ function AccountsTable({
                   ) : null}
                 </TableCell>
                 <TableCell>
-                  <AccountRowActions account={account} locale={locale} today={today} />
+                  <AccountRowActions account={account} locale={locale} today={today} categories={categories} />
                 </TableCell>
               </TableRow>
             ))}

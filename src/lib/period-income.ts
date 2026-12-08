@@ -226,6 +226,33 @@ export function isAdoptedDeposit(
 }
 
 /**
+ * Whether an INCOME row is one-off income a period's room adds on top of
+ * its check-in's paychecks (K4's `oneOffIncome`, src/lib/flexible-room.ts):
+ * a row the user marked one-off (Transaction.isOneOffIncome) - never a
+ * check-in's own paycheck row, never a payback of a shared expense (that is
+ * money coming back, which lowers the user's share instead). It counts in
+ * the period of its date (incomePeriodFor), the same attribution the fact
+ * basis gives it, and stays out of every estimate (rowCountsAsIncome).
+ */
+export function isRoomOneOffIncome(
+  row: Pick<IncomeRow, "type" | "source" | "isOneOffIncome" | "reimbursesTransactionId">,
+): boolean {
+  if (row.type !== "INCOME" || row.source === "PAYDAY_CHECKIN" || !row.isOneOffIncome) return false;
+  return reimbursedExpenseIdFromTransaction(row) === null;
+}
+
+/**
+ * What a one-off income row adds to its period's room, in the row's account
+ * currency: the deposit less the part of it earmarked for a recurring
+ * payment that still covers an occurrence (K2's effective earmark, the part
+ * that already lowers what the occurrence asks of the plan - counting it
+ * again here would count the same money twice), never below 0.
+ */
+export function oneOffRoomAmount(amount: number, earmarked: number): number {
+  return Math.max(0, Math.round((amount - Math.max(0, earmarked)) * 100) / 100);
+}
+
+/**
  * Why `income` is not acceptable for an account whose deposits in the
  * period's income window already hold `inLedger`, or null when it is: the
  * check-in adopts those deposits, so the paycheck cannot be less than they

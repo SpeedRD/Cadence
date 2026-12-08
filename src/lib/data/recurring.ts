@@ -51,6 +51,8 @@ export interface RecurringRow {
   remainingOccurrences: number | null;
   /** Recorded by the Afford calculator's "I bought this" (RecurringItem.fromAfford); listed under "From Afford", never among the subscriptions or contributions. */
   fromAfford: boolean;
+  /** A Payment whose charges count toward the account's weekly transfer tax (RecurringItem.isTaxedTransfer). */
+  isTaxedTransfer: boolean;
   note: string | null;
   categoryId: string | null;
   categoryName: string | null;
@@ -146,6 +148,7 @@ export async function listRecurringItems(context: AppContext) {
       active: item.active,
       remainingOccurrences: item.remainingOccurrences,
       fromAfford: item.fromAfford,
+      isTaxedTransfer: item.isTaxedTransfer,
       note: item.note,
       categoryId: item.categoryId,
       categoryName: item.category?.name ?? null,

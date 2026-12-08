@@ -87,6 +87,7 @@ export default async function DashboardPage() {
         cardRoom
           ? {
               income: cardRoom.income,
+              oneOffIncome: cardRoom.oneOffIncome,
               carryover: cardRoom.carryover,
               buffer: cardRoom.buffer,
               commitments: cardRoom.commitments,

@@ -647,6 +647,10 @@ export const en = {
     keepAsNormal: "Keep as normal",
     appliedExtraordinary: "One-off",
     appliedNormal: "Normal spending",
+    taxedTransferLabel: "Taxed transfer",
+    taxedTransferHint: "A transfer to another person: it counts toward this account's weekly transfer tax.",
+    transferTaxEstimateBadge: "Estimate",
+    transferTaxEstimateTitle: "Cadence's estimate of the bank's weekly transfer tax",
     // One-off income (a gift, a sale, a refund) - see Transaction.isOneOffIncome.
     oneOffIncomeBadge: "One-off income",
     oneOffIncomeLabel: "One-off income",
@@ -727,6 +731,14 @@ export const en = {
   },
   accounts: {
     title: "Accounts",
+    transferTaxLabel: "Transfer tax",
+    transferTaxHint:
+      "The bank's weekly tax on transfers to other people. Cadence posts its estimate every Friday and counts it in your plans.",
+    transferTaxRateLabel: "Rate (%)",
+    transferTaxCategoryLabel: "Category",
+    transferTaxDescriptionLabel: "Description",
+    transferTaxSchedule: "Weekly, Friday to Thursday; charged the next day (Friday), rounded to the cent on the week's total.",
+    transferTaxBadge: (rate: string) => `Transfer tax ${rate}%`,
     acrossAccounts: (net: string, count: number) =>
       `${net} across ${count} account${count === 1 ? "" : "s"}`,
     whereMoneySits: "Where your money sits.",
@@ -866,6 +878,10 @@ export const en = {
     outlookIncomeConfirmed: "confirmed at check-in",
     outlookIncomeAverage: (periods: number) =>
       periods === 0 ? "no income in past pay periods" : `average of the last ${periods} pay period${periods === 1 ? "" : "s"}`,
+    outlookOneOff: "One-off income",
+    taxedTransferLabel: "Taxed transfer",
+    taxedTransferHint:
+      "Each payment is a transfer to another person: it counts toward this account's weekly transfer tax, and the plans count that tax.",
     outlookCarryover: "Carryover from the last period",
     outlookPayments: (count: number) => `Payments (${count})`,
     outlookAffordPlans: (count: number) => `Afford plans (${count})`,
@@ -1122,6 +1138,7 @@ export const en = {
     breakdownIncomeConfirmed: "confirmed at check-in",
     breakdownIncomeAverage: "average of past pay periods",
     breakdownIncomeNone: "no income in past pay periods",
+    breakdownOneOff: "One-off income",
     breakdownCarryover: "Carryover from the last period",
     breakdownScheduled: (count: number) => `Payments already scheduled (${count})`,
     breakdownScheduledShow: "Show the list",
@@ -1848,6 +1865,9 @@ export const en = {
       `${amount} unspent so far from last period's budget. Last period has not ended yet, so this is provisional: the plan counts none of it now, and counts what that period really leaves once it is over.`,
     carryoverIncluded: "Include in this plan",
     summaryIncome: "Income",
+    summaryOneOffIncome: "One-off income",
+    summaryOneOffIncomeHint: (count: number) =>
+      `${count === 1 ? "1 deposit" : `${count} deposits`} marked one-off this period, added on top of the paychecks; no buffer is kept on it`,
     summaryCarryover: "Included carryover",
     summaryCarryoverProvisional: (amount: string) => `${amount} provisional - counted once last period ends`,
     carryoverAdjusted: (by: string, period: string) =>

@@ -5,6 +5,7 @@
  * same way importTransactionsAction does; the action parses, checks the
  * session and turns each outcome into a toast.
  */
+import { canBeTaxedTransfer, defaultTaxedFromDescription } from "@/lib/transfer-tax";
 import { Prisma } from "@/generated/prisma/client";
 import { inAccountCurrency, refuseZeroAmount, shareInAccountCurrency } from "@/lib/account-money";
 import { resolveImportCategoryId } from "@/lib/categorization";
@@ -49,6 +50,13 @@ export interface CsvImportRow {
   isExtraordinary: boolean;
   /** INCOME only: the file's One-off income column says yes (Transaction.isOneOffIncome). */
   isOneOffIncome?: boolean;
+  /**
+   * Money leaving the account only, on an account with the weekly transfer
+   * tax on (Transaction.isTaxedTransfer): the caller's own answer. Absent,
+   * the row's description decides (defaultTaxedFromDescription: "MB a ...",
+   * "IB a ...", "Pago ACH ...").
+   */
+  isTaxedTransfer?: boolean;
   /** EXPENSE only: the user's own part of the amount, from the file's Your share column (src/lib/shared-expense.ts). */
   yourShare: number | null;
   /**
@@ -128,7 +136,7 @@ export async function importCsvTransactions(
 ): Promise<CsvImportResult> {
   const account = await prisma.account.findUnique({
     where: { id: input.accountId },
-    select: { id: true, status: true, currency: true },
+    select: { id: true, status: true, currency: true, transferTaxEnabled: true },
   });
   if (!account) return { ok: false, reason: "account_missing" };
   if (account.status !== "ACTIVE") return { ok: false, reason: "account_not_active" };
@@ -230,6 +238,15 @@ export async function importCsvTransactions(
       isOneOffIncome: row.type === "INCOME" && row.isOneOffIncome === true && row.reimburses === null,
       // A share belongs to an expense only, on the same terms, converted with its amount.
       yourShare: row.type === "EXPENSE" ? shareInAccountCurrency(row.yourShare, stored) : null,
+      // The bank's weekly transfer tax (src/lib/transfer-tax.ts): only on an
+      // account that has it, only on money leaving it, and - unless the
+      // caller says otherwise - on the lines the bank describes as a
+      // transfer to someone. Card purchases, own-account transfers and
+      // everything else start out untaxed.
+      isTaxedTransfer:
+        account.transferTaxEnabled &&
+        canBeTaxedTransfer({ type: row.type, transferDirection: row.transferDirection }) &&
+        (row.isTaxedTransfer ?? defaultTaxedFromDescription(row.note)),
     }];
   });
   const dataIndexByRow = new Map(data.map((row, dataIndex) => [row.rowIndex, dataIndex]));
