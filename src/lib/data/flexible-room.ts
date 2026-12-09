@@ -69,6 +69,7 @@ import {
   leftoverFrom,
   PROVISIONAL_CARRYOVER_BASIS,
   unallocatedRoom,
+  allocatedRoom,
   type FlexibleRoom,
   type FlexibleRoomBasis,
 } from "@/lib/flexible-room";
@@ -110,6 +111,8 @@ export interface ConfirmedRoom extends FlexibleRoom {
   periodBudget: number;
   /** The flexible categories' budgets: what the plan allocated to them, as the Budgets page now has it. */
   flexibleBudgeted: number;
+  /** What the period's budgets allocate of the room (allocatedRoom): shown as "Allocated", with `unallocated` it adds up to `available`. */
+  allocated: number;
   /** What the plan left in no budget (unallocatedRoom): carried to the next period, not budgeted. */
   unallocated: number;
   /** The last day of the period a provisional carryover comes from; null when none is provisional. */
@@ -510,6 +513,7 @@ export async function loadConfirmedRooms(
       })),
       periodBudget: budget.periodBudget,
       flexibleBudgeted: categoryTotal("FLEXIBLE_CATEGORY"),
+      allocated: allocatedRoom(room, budget.periodBudget),
       unallocated: unallocatedRoom(room, budget.periodBudget),
       carryoverSettlesAfter: provisional ? previous.end : null,
       carryoverAdjustment: carryoverAdjustmentFor(

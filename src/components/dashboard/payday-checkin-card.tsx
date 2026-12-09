@@ -50,7 +50,7 @@ export function PaydayCheckinCard({
     goalPlan: number;
     cap: number;
     available: number;
-    flexibleBudgeted: number;
+    allocated: number;
     essential: number;
     unallocated: number;
     cushion: number;
@@ -70,7 +70,7 @@ export function PaydayCheckinCard({
       goalPlan: drafted!.room.goalPlan,
       cap: drafted!.room.cap,
       available: drafted!.available,
-      flexibleBudgeted: drafted!.flexibleTotal,
+      allocated: drafted!.flexibleTotal,
       essential: drafted!.essentialFixedTotal,
       unallocated: Math.max(0, drafted!.available - drafted!.flexibleTotal),
       cushion: drafted!.room.cushion,
@@ -99,7 +99,7 @@ export function PaydayCheckinCard({
           return t.summaryReconciliationCap;
       }
     };
-    const over = overAllocation(figures.flexibleBudgeted, figures.available);
+    const over = overAllocation(figures.allocated, figures.available);
     const adjustment = draft.carryoverAdjustment;
 
     return (
@@ -124,7 +124,7 @@ export function PaydayCheckinCard({
             </div>
           </dl>
           <div className="space-y-0.5 text-sm" data-checkin-allocation>
-            <p>{t.summaryAllocated(money(figures.flexibleBudgeted), money(figures.available))}</p>
+            <p>{t.summaryAllocated(money(figures.allocated), money(figures.available))}</p>
             {over > 0 ? (
               <p className="font-medium text-[var(--warning)]" data-over-allocated>
                 {t.summaryOverAllocated(money(over))}
@@ -152,7 +152,7 @@ export function PaydayCheckinCard({
               )}
             </p>
           ) : null}
-          {figures.flexibleBudgeted === 0 && figures.essential === 0 ? (
+          {figures.allocated === 0 && figures.essential === 0 ? (
             <p className="text-xs text-muted-foreground">
               {t.noAllocationsSavedNote}{" "}
               <Link href="/budgets" className="underline underline-offset-3 hover:text-foreground">

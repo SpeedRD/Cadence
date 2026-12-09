@@ -312,12 +312,12 @@ export default async function BudgetsPage({
                 />
                 <Stat
                   label={paydayLabels.flexibleAllocated}
-                  value={formatMoney(room.flexibleBudgeted, summary.currency)}
+                  value={formatMoney(room.allocated, summary.currency)}
                 />
-                {overAllocation(room.flexibleBudgeted, room.available) > 0 ? (
+                {overAllocation(room.allocated, room.available) > 0 ? (
                   <Stat
                     label={paydayLabels.flexibleOverAllocated}
-                    value={formatMoney(overAllocation(room.flexibleBudgeted, room.available), summary.currency)}
+                    value={formatMoney(overAllocation(room.allocated, room.available), summary.currency)}
                     valueClassName="text-[var(--warning)]"
                   />
                 ) : (

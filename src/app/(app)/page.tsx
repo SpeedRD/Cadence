@@ -94,7 +94,7 @@ export default async function DashboardPage() {
               goalPlan: cardRoom.goalPlan,
               cap: cardRoom.cap,
               available: cardRoom.available,
-              flexibleBudgeted: cardRoom.flexibleBudgeted,
+              allocated: cardRoom.allocated,
               essential: cardRoom.essential,
               unallocated: cardRoom.unallocated,
               cushion: cardRoom.cushion,

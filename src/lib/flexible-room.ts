@@ -198,6 +198,19 @@ export function unallocatedRoom(room: Pick<FlexibleRoom, "essential" | "availabl
 }
 
 /**
+ * What the period's budgets allocate of that same room: the period's budget
+ * less its essential budgets, the other side of `unallocatedRoom` (so
+ * allocated + unallocated = essential + available - essential = available,
+ * or allocated - available is the over-allocation). It counts every category
+ * budget the period's budget does - protected categories such as
+ * Subscriptions and Savings/Investment included - not only the flexible
+ * categories' budgets. Never below 0.
+ */
+export function allocatedRoom(room: Pick<FlexibleRoom, "essential">, periodBudget: number): number {
+  return Math.max(0, round2(periodBudget - room.essential));
+}
+
+/**
  * What a period leaves the next one as carryover (decision 2). With a
  * confirmed plan, the plan's room - its essential budgets and what it left
  * flexible categories, budgeted or not - less its budget spending (K6) and

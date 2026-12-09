@@ -11791,6 +11791,25 @@ async function main() {
           const raised = (await cRooms([octA], oct5)).get(octA.key)!;
           eq("simpler numbers: 50,000 allocated of 44,000 is over-allocated by allocated - available = 6,000", `${cOver(raised.flexibleBudgeted, raised.available)}:${round2(raised.flexibleBudgeted - raised.available)}`, "6000:6000");
           eq("simpler numbers: ... where the Budgets page used to say unallocated 0", raised.unallocated, 0);
+
+          // Allocated reads every budget the period's budget holds, so it adds
+          // up with Unallocated; here with a budget on the protected
+          // Subscriptions category beside the flexible one.
+          const subsCat = await prisma.category.findFirstOrThrow({ where: { isSubscriptionDefault: true } });
+          await prisma.budget.updateMany({ where: { year: 2026, month: 10, period: "A", categoryId: fun.id }, data: { amount: 5000 } });
+          const noProtected = (await cRooms([octA], oct5)).get(octA.key)!;
+          eq("allocated: with no protected-category budget Allocated is the flexible budgets, as before", `${noProtected.allocated}:${noProtected.flexibleBudgeted}`, "5000:5000");
+          eq("allocated: ... and Allocated + Unallocated = Available", round2(noProtected.allocated + noProtected.unallocated), noProtected.available);
+          await prisma.budget.create({ data: { year: 2026, month: 10, period: "A", categoryId: subsCat.id, amount: 6418.44, currency: "DOP" } });
+          const withSubs = (await cRooms([octA], oct5)).get(octA.key)!;
+          eq("allocated: a Subscriptions budget of 6,418.44 is in Allocated (5,000 + 6,418.44)", withSubs.allocated, 11418.44);
+          eq("allocated: ... while the flexible categories' own figure is unchanged", withSubs.flexibleBudgeted, 5000);
+          eq("allocated: ... and Allocated + Unallocated = Available (Budgets page and Dashboard card read these fields)", round2(withSubs.allocated + withSubs.unallocated), withSubs.available);
+          eq("allocated: ... Unallocated is untouched by the change (44,000 - 11,418.44)", withSubs.unallocated, 32581.56);
+          eq("allocated: ... and not over-allocated", cOver(withSubs.allocated, withSubs.available), 0);
+          await prisma.budget.updateMany({ where: { year: 2026, month: 10, period: "A", categoryId: fun.id }, data: { amount: 40000 } });
+          const overWithSubs = (await cRooms([octA], oct5)).get(octA.key)!;
+          eq("allocated: over-allocated by Allocated - Available (46,418.44 - 44,000 = 2,418.44), Unallocated 0", `${cOver(overWithSubs.allocated, overWithSubs.available)}:${round2(overWithSubs.allocated - overWithSubs.available)}:${overWithSubs.unallocated}`, "2418.44:2418.44:0");
         } finally {
           await kWipe();
           await prisma.budget.deleteMany({ where: { categoryId: fun.id } });
