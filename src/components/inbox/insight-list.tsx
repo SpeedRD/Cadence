@@ -32,6 +32,7 @@ const OPEN_LABEL: Record<InsightSource, (d: AppDictionary) => string> = {
   missed_charge: (d) => d.inbox.openRecurring,
   fx_cost: (d) => d.ai.signals.openConverter,
   uncategorized: (d) => d.ai.signals.openTransactions,
+  subscription_review: (d) => d.inbox.openSuggestion,
 };
 
 /** Where the insight came from - the surface it still appears on (the goal forecast has no other: Afford's projection computes it for the Inbox alone). */
@@ -49,6 +50,7 @@ const SOURCE_LABEL: Record<InsightSource, (d: AppDictionary) => string> = {
   missed_charge: (d) => d.ai.signals.sourceSignals,
   fx_cost: (d) => d.ai.signals.sourceSignals,
   uncategorized: (d) => d.ai.signals.sourceSignals,
+  subscription_review: (d) => d.ai.signals.sourceSubscriptions,
 };
 
 function formatEvidence(evidence: InsightEvidence, locale: Locale): string {

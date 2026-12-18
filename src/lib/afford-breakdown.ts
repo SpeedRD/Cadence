@@ -12,10 +12,19 @@
  *             account's currency; carryover and cap are its shares, A1)
  *   cash      balance + expected pay - payments due - earlier payments of
  *             this purchase - this payment - buffer = left on the tightest
- *             payment date (the account's currency, A1)
+ *             payment date (the account's currency, A1); then, through the
+ *             end of that period and the account's next pay, the lowest
+ *             balance it reaches (CashWindow)
  *   flexible  income + oneOff + carryover - committed - essentialFixed - buffer - cap
  *             = availableBefore (K4), less the installment = availableAfter
  *             (the display currency)
+ *
+ * In today's pay period both plan checks replace the essential line with
+ * the budget spending so far ("spent", which already holds what essentials
+ * cost so far) and take off the goal money that left outside the plan
+ * ("goalOutside"): the sum is then "Left to spend this period". The
+ * "spent" line is always shown there, 0 included, so the sum says that the
+ * period is judged on its spending.
  *
  * A line that is 0 and not one of the always-shown four (income, scheduled,
  * buffer, purchase) is left out: one-off income, essential fixed spending,
@@ -40,7 +49,9 @@ export type BreakdownLineKey =
   | "cap"
   | "balance"
   | "expectedPay"
-  | "earlier";
+  | "earlier"
+  | "spent"
+  | "goalOutside";
 
 export interface BreakdownLine {
   key: BreakdownLineKey;
@@ -87,14 +98,21 @@ export interface PeriodBreakdown {
 export interface CashBreakdown {
   currency: string;
   accountName: string;
-  /** The payment date the figures are taken at. */
+  /** The payment date the on-date figures are taken at. */
   date: Date;
   lines: BreakdownLine[];
   /** The flows behind "expectedPay" and "scheduled". */
   flows: CashCheck["flows"];
+  /** What the payment date leaves above the buffer. */
   left: number;
+  buffer: number;
+  /** After the payment, to the end of its period and the next pay (CashWindow). */
+  window: CashCheck["window"];
+  status: CashCheck["status"];
   passes: boolean;
   shortfall: number;
+  shortDate: Date;
+  belowBuffer: number;
 }
 
 /** The period's cash check as a sum; null when it has none. */
@@ -114,8 +132,13 @@ export function cashBreakdown(period: Pick<PeriodVerdict, "cash" | "account">): 
     lines,
     flows: cash.flows,
     left: cash.left,
+    buffer: cash.buffer,
+    window: cash.window,
+    status: cash.status,
     passes: cash.passes,
     shortfall: cash.shortfall,
+    shortDate: cash.shortDate,
+    belowBuffer: cash.belowBuffer,
   };
 }
 
@@ -169,6 +192,8 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
           essential: account.essentialFixed,
           buffer: account.buffer,
           cap: Math.max(0, account.cap ?? 0),
+          spent: account.spent,
+          goalOutside: account.goalMoneyOutside,
           installment: account.installment,
           before: account.headroomBefore,
           after: account.headroomAfter,
@@ -184,6 +209,8 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
           essential: flexible.essentialFixed,
           buffer: flexible.buffer,
           cap: Math.max(0, flexible.cap),
+          spent: flexible.spent,
+          goalOutside: flexible.spent === null ? 0 : Math.max(0, flexible.goalMoneyOutside),
           installment: flexible.installment,
           before: flexible.availableBefore,
           after: flexible.availableAfter,
@@ -195,7 +222,12 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
   if (figures.oneOff > 0) lines.push({ key: "oneOff", sign: 1, amount: figures.oneOff });
   if (figures.carryover !== 0) lines.push({ key: "carryover", sign: figures.carryover > 0 ? 1 : -1, amount: Math.abs(figures.carryover) });
   lines.push({ key: "scheduled", sign: -1, amount: recorded ? round2(figures.committed + figures.installment) : figures.committed });
-  if (figures.essential !== 0) lines.push({ key: "essential", sign: -1, amount: figures.essential });
+  if (figures.spent !== null) {
+    lines.push({ key: "spent", sign: figures.spent >= 0 ? -1 : 1, amount: Math.abs(figures.spent) });
+    if (figures.goalOutside > 0) lines.push({ key: "goalOutside", sign: -1, amount: figures.goalOutside });
+  } else if (figures.essential !== 0) {
+    lines.push({ key: "essential", sign: -1, amount: figures.essential });
+  }
   if (!recorded) lines.push({ key: "purchase", sign: -1, amount: figures.installment });
   lines.push({ key: "buffer", sign: -1, amount: figures.buffer });
   if (figures.cap > 0) lines.push({ key: "cap", sign: -1, amount: figures.cap });

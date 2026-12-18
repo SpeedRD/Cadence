@@ -183,14 +183,44 @@ export interface CashPlan {
 }
 
 /**
- * Can the account pay a period's payments on their dates (A1)? The tightest
- * point of the period: at the payment whose date leaves least, the balance
- * today plus the pay expected by then, less the charges due by then, less
- * this purchase's payments up to and including it, less the account's buffer.
- * In the account's currency.
+ * After a payment, until the account's next pay (fix 3): the balance path
+ * from the day after the payment through `end` - the later of the end of
+ * the payment's pay period and the next payday the account expects pay on
+ * (inclusive; the period's end when no pay is expected within reach). In
+ * the account's currency.
+ */
+export interface CashWindow {
+  /** The last day the window covers. */
+  end: Date;
+  /** The next day pay is expected in the account after the payment; null when none is within reach. */
+  nextPayday: Date | null;
+  /** The scheduled charges and expected pay after the payment date, through `end`, in date order. */
+  flows: CashFlow[];
+  /** Scheduled charges in the window (positive). */
+  payments: number;
+  /** Pay expected in the window. */
+  expectedPay: number;
+  /** This purchase's own later payments in the window. */
+  later: number;
+  /** The lowest balance the account reaches from the payment date through `end` (before the buffer), and the first day it reaches it. */
+  lowest: { date: Date; balance: number };
+  /** The balance at the end of `end`. */
+  endBalance: number;
+}
+
+/**
+ * Can the account pay (A1, extended by fix 3)? Two tests, in the account's
+ * currency:
+ *   on its date  balance today + pay expected by then - charges due by then -
+ *                this purchase's earlier payments - this payment - the
+ *                account's buffer must stay at or above zero (`left`);
+ *   afterwards   through the window (CashWindow), the balance - the payments
+ *                still to come, the pay expected, the purchase's later
+ *                payments - must never go below zero. Dipping below the
+ *                buffer but not below zero is the middle outcome.
  */
 export interface CashCheck {
-  /** The payment date the figures are taken at. */
+  /** The payment date the on-date figures are taken at. */
   date: Date;
   balance: number;
   /** Pay expected to land after today and on or before `date`. */
@@ -202,21 +232,37 @@ export interface CashCheck {
   /** This payment (and any other of the purchase on the same date). */
   installment: number;
   buffer: number;
-  /** balance + expectedPay - payments - earlier - installment - buffer. */
+  /** balance + expectedPay - payments - earlier - installment - buffer: what the payment date leaves above the buffer. */
   left: number;
-  passes: boolean;
-  shortfall: number;
   /** The flows behind `expectedPay` and `payments`, in date order. */
   flows: CashFlow[];
+  /** What happens after the payment, until the next pay. */
+  window: CashWindow;
+  /**
+   *   ok     the date passes and the window never dips below the buffer
+   *   dip    the date passes, but the window dips below the buffer (not below zero)
+   *   short  the date leaves less than the buffer, or the window goes below zero
+   */
+  status: "ok" | "dip" | "short";
+  /** status is not "short". */
+  passes: boolean;
+  /** For "short": the date it fails on and by how much (below the buffer on the payment date, below zero in the window); else 0 and `date`. */
+  shortfall: number;
+  shortDate: Date;
+  /** For "dip": how far below the buffer the lowest point is; else 0. */
+  belowBuffer: number;
 }
 
 /**
  * One payment period's outcome (A1):
  *   fits         the account can pay it and it fits the period's plan
  *   over_plan    the account can pay it, but it goes over the plan (K4's
- *                room, or the paying account's part of it) by `overPlan`
+ *                room, or the paying account's part of it) by `overPlan`,
+ *                or the account's balance dips below its buffer before the
+ *                next pay (the cash check's "dip") - the middle outcome
  *   cannot_pay   the account's projected balance on a payment date, less
- *                everything due by then and its buffer, goes negative
+ *                everything due by then and its buffer, goes negative - or,
+ *                after it, the balance goes below zero before the next pay
  */
 export type AffordOutcome = "fits" | "over_plan" | "cannot_pay";
 
@@ -265,11 +311,14 @@ export function planSources(payment: number, room: number, goals: number, buffer
   return { budgets, goals: fromGoals, buffer: fromBuffer, beyond: rest };
 }
 
+const CASH_STATUS_RANK: Record<CashCheck["status"], number> = { ok: 0, dip: 1, short: 2 };
+
 /**
  * The cash check of every period the installments touch, keyed by period
- * key: at each payment date, the balance path described on CashCheck;
- * each period keeps its tightest payment. Installment amounts are in
- * `currency` and converted to the account's.
+ * key (CashCheck): each payment date judged on the date and through its
+ * window; each period keeps its worst payment (short over dip over ok, then
+ * the one with least to spare). Installment amounts are in `currency` and
+ * converted to the account's.
  */
 export function cashChecks(
   plan: CashPlan,
@@ -280,21 +329,52 @@ export function cashChecks(
   const result = new Map<string, CashCheck>();
   const sorted = [...installments].sort((a, b) => a.date.getTime() - b.date.getTime() || a.index - b.index);
   const flows = [...plan.flows].sort((a, b) => a.date.getTime() - b.date.getTime());
+  const own = sorted.map((installment) => ({ time: installment.date.getTime(), amount: round2(convert(installment.amount, currency, plan.currency, rates)) }));
   let paid = 0;
   for (let i = 0; i < sorted.length; i += 1) {
     const installment = sorted[i];
     const day = installment.date.getTime();
     // Payments of the purchase on the same day are taken together.
-    let sameDay = round2(convert(installment.amount, currency, plan.currency, rates));
+    let sameDay = own[i].amount;
     while (i + 1 < sorted.length && sorted[i + 1].date.getTime() === day) {
       i += 1;
-      sameDay = round2(sameDay + convert(sorted[i].amount, currency, plan.currency, rates));
+      sameDay = round2(sameDay + own[i].amount);
     }
     const upTo = flows.filter((flow) => flow.date.getTime() <= day);
     const expectedPay = round2(upTo.filter((flow) => flow.amount > 0).reduce((sum, flow) => sum + flow.amount, 0));
     const payments = round2(-upTo.filter((flow) => flow.amount < 0).reduce((sum, flow) => sum + flow.amount, 0));
     const buffer = round2(plan.bufferByPeriod[installment.periodKey] ?? 0);
     const left = round2(plan.balance + expectedPay - payments - paid - sameDay - buffer);
+
+    // The window: from the day after the payment to the later of its
+    // period's end and the next payday with pay expected in the account.
+    const periodEnd = periodForDate(installment.date).end.getTime();
+    const nextPay = flows.find((flow) => flow.kind === "income" && flow.amount > 0 && flow.date.getTime() > day) ?? null;
+    const end = nextPay && nextPay.date.getTime() > periodEnd ? nextPay.date.getTime() : periodEnd;
+    const windowFlows = flows.filter((flow) => flow.date.getTime() > day && flow.date.getTime() <= end);
+    const laterOwn = own.filter((payment) => payment.time > day && payment.time <= end);
+    let running = round2(left + buffer);
+    let lowest = { date: installment.date, balance: running };
+    const days = [...new Set([...windowFlows.map((flow) => flow.date.getTime()), ...laterOwn.map((payment) => payment.time)])].sort((a, b) => a - b);
+    for (const time of days) {
+      const moved =
+        windowFlows.filter((flow) => flow.date.getTime() === time).reduce((sum, flow) => sum + flow.amount, 0) -
+        laterOwn.filter((payment) => payment.time === time).reduce((sum, payment) => sum + payment.amount, 0);
+      running = round2(running + moved);
+      if (running < lowest.balance) lowest = { date: new Date(time), balance: running };
+    }
+    const window: CashWindow = {
+      end: startOfDay(new Date(end)),
+      nextPayday: nextPay ? nextPay.date : null,
+      flows: windowFlows,
+      payments: round2(-windowFlows.filter((flow) => flow.amount < 0).reduce((sum, flow) => sum + flow.amount, 0)),
+      expectedPay: round2(windowFlows.filter((flow) => flow.amount > 0).reduce((sum, flow) => sum + flow.amount, 0)),
+      later: round2(laterOwn.reduce((sum, payment) => sum + payment.amount, 0)),
+      lowest,
+      endBalance: running,
+    };
+    const status: CashCheck["status"] = left < 0 || lowest.balance < 0 ? "short" : lowest.balance < buffer ? "dip" : "ok";
+    const shortOnDate = left < 0;
     const check: CashCheck = {
       date: installment.date,
       balance: round2(plan.balance),
@@ -304,21 +384,35 @@ export function cashChecks(
       installment: sameDay,
       buffer,
       left,
-      passes: left >= 0,
-      shortfall: left < 0 ? round2(-left) : 0,
       flows: upTo,
+      window,
+      status,
+      passes: status !== "short",
+      shortfall: status !== "short" ? 0 : shortOnDate ? round2(-left) : round2(-lowest.balance),
+      shortDate: status === "short" && !shortOnDate ? lowest.date : installment.date,
+      belowBuffer: status === "dip" ? round2(buffer - lowest.balance) : 0,
     };
     const current = result.get(installment.periodKey);
-    if (!current || check.left < current.left) result.set(installment.periodKey, check);
+    const margin = (candidate: CashCheck) => Math.min(candidate.left, candidate.window.lowest.balance - candidate.buffer);
+    if (
+      !current ||
+      CASH_STATUS_RANK[check.status] > CASH_STATUS_RANK[current.status] ||
+      (CASH_STATUS_RANK[check.status] === CASH_STATUS_RANK[current.status] && margin(check) < margin(current))
+    ) {
+      result.set(installment.periodKey, check);
+    }
     paid = round2(paid + sameDay);
   }
   return result;
 }
 
 /**
- * The largest equal payment, in `currency`, the account can pay on every
- * date (cashChecks passes everywhere): at the k-th payment the room is
- * balance + pay - charges - buffer, shared by the k payments up to it.
+ * The largest equal payment, in `currency`, the account can pay (cashChecks
+ * never "short": every date leaves the buffer, and no window goes below
+ * zero), to the cent. The on-date room bounds it from above (at the k-th
+ * payment, balance + pay - charges - buffer shared by the k payments up to
+ * it); a search over the cents below that bound finds the largest that
+ * passes, the windows included.
  */
 export function largestPayablePayment(
   plan: CashPlan,
@@ -339,13 +433,19 @@ export function largestPayablePayment(
     limit = Math.min(limit, convert(base / count, plan.currency, currency, rates));
   }
   if (!(limit > 0) || !Number.isFinite(limit)) return 0;
-  const fits = (amount: number) =>
-    [...cashChecks(plan, installments.map((installment) => ({ ...installment, amount })), currency, rates).values()].every(
+  const fits = (cents: number) =>
+    [...cashChecks(plan, installments.map((installment) => ({ ...installment, amount: cents / 100 })), currency, rates).values()].every(
       (check) => check.passes,
     );
-  let amount = Math.floor(limit * 100 + 1e-6) / 100;
-  for (let guard = 0; amount > 0 && !fits(amount) && guard < 10_000; guard += 1) amount = round2(amount - 0.01);
-  return Math.max(0, amount);
+  // Rounding can make the bound itself a cent too generous: search 0..bound+1.
+  let low = 0;
+  let high = Math.floor(limit * 100 + 1e-6) + 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  return round2(low / 100);
 }
 
 export interface EstimatedGoalFunding {
@@ -575,7 +675,21 @@ export interface AccountCheck {
   incomePeriods: number;
   /** The estimated part of `committed` - see PeriodProjection.account.estimatedGoalFunding. */
   estimatedGoalFunding: number;
-  /** income + oneOffIncome + carryover - committed - essentialFixed - buffer - cap: the account's part of the plan's room before this purchase. */
+  /**
+   * Today's period only: the account's share of the budget spending so far
+   * (K6), shared by its part of the period's income like essentialFixed;
+   * null for any other period.
+   */
+  spent: number | null;
+  /** Today's period only: the account's share of the goal money that left the period outside its plan (flexible.goalMoneyOutside); 0 otherwise. */
+  goalMoneyOutside: number;
+  /**
+   * income + oneOffIncome + carryover - committed - essentialFixed - buffer - cap:
+   * the account's part of the plan's room before this purchase. In today's
+   * period the spending so far takes the place of the essential share
+   * (spending already includes what essentials cost so far) and the goal
+   * money outside the plan comes off, as "Left to spend" counts them.
+   */
   headroomBefore: number;
   /** This purchase's installment(s) due in the period, in the account's currency. */
   installment: number;
@@ -603,7 +717,15 @@ export interface FlexibleCheck {
   cap: number;
   /** See PeriodProjection.flexible.goalMoneyOutside; 0 for a projected period. */
   goalMoneyOutside: number;
-  /** K4's `available` for the period (roomFromProjection): what the purchase is taken from. */
+  /** K4's `available` for the period (roomFromProjection), before any spending. */
+  room: number;
+  /** Today's period only: the budget spending so far (K6, display currency); null for any other period. */
+  spent: number | null;
+  /**
+   * What the purchase is taken from: K4's `available` for a period ahead;
+   * for today's period, what is left of the plan after the spending so far -
+   * roomLeftAfterSpending, the "Left to spend this period" figure.
+   */
   availableBefore: number;
   /** In the display currency. */
   installment: number;
@@ -642,7 +764,7 @@ export interface PeriodVerdict {
   passes: boolean;
   /** Whether the account can pay the period's payments on their dates (A1); null when the verdict was built without a CashPlan. */
   cash: CashCheck | null;
-  /** cannot_pay when the cash check fails, else over_plan when a plan check fails, else fits. */
+  /** cannot_pay when the cash check fails, else over_plan when a plan check fails or the balance dips below the buffer before the next pay, else fits. */
   outcome: AffordOutcome;
   /** For a period that goes over its plan: by how much, and what the payment takes from. Null when the plan holds. */
   overPlan: OverPlan | null;
@@ -750,6 +872,22 @@ export function accountHeadroom(
 }
 
 /**
+ * The paying account's part of the period's income (0-1), the share it
+ * carries of period-wide figures - projectPeriods' rule for its essential
+ * fixed share: its income over the period's, both in the display currency.
+ * With no income anywhere it carries all of it.
+ */
+export function accountIncomeShare(
+  projection: Pick<PeriodProjection, "account" | "flexible">,
+  rates: RateTable,
+): number {
+  const total = projection.flexible.income;
+  if (!(total > 0)) return 1;
+  const own = convert(projection.account.income, projection.account.currency, projection.flexible.currency, rates);
+  return Math.min(1, Math.max(0, own / total));
+}
+
+/**
  * Judges every affected period and the purchase as a whole. `projections`
  * must hold an entry for each period key the installments touch; a missing
  * one is a programming error rather than a shortfall, so it throws.
@@ -764,8 +902,15 @@ export function evaluateAffordability(input: {
   paidInstallments?: Installment[];
   /** The paying account's balance and flows for the cash check; absent, no cash check runs and the plan alone decides. */
   cash?: CashPlan;
+  /**
+   * Today's period and its budget spending so far (K6, display currency):
+   * that period's plan checks take it off, as "Left to spend this period"
+   * does. Absent (or another period's key): every period is judged on its
+   * plan alone, as before.
+   */
+  spent?: { periodKey: string; total: number };
 }): AffordVerdict {
-  const { installments, currency, projections, rates, paidInstallments = [], cash: cashPlan } = input;
+  const { installments, currency, projections, rates, paidInstallments = [], cash: cashPlan, spent: spentSoFar } = input;
   const totals = installmentTotalsByPeriod(installments);
   const keys = [...totals.keys()].sort();
   const cash = cashPlan ? cashChecks(cashPlan, installments, currency, rates) : new Map<string, CashCheck>();
@@ -779,7 +924,19 @@ export function evaluateAffordability(input: {
     const accountInstallment = round2(
       convert(installmentTotal, currency, projection.account.currency, rates),
     );
-    const headroomBefore = accountHeadroom(projection.account);
+    // Today's period: the spending so far and the goal money outside the
+    // plan come off both checks; the account carries its income share.
+    const spentHere = spentSoFar && spentSoFar.periodKey === key ? round2(spentSoFar.total) : null;
+    const goalOutside = spentHere === null ? 0 : Math.max(0, projection.flexible.goalMoneyOutside ?? 0);
+    const share = accountIncomeShare(projection, rates);
+    const toAccount = (amount: number) =>
+      round2(convert(amount * share, projection.flexible.currency, projection.account.currency, rates));
+    const accountSpent = spentHere === null ? null : toAccount(spentHere);
+    const accountGoalOutside = spentHere === null ? 0 : toAccount(goalOutside);
+    const headroomBefore =
+      accountSpent === null
+        ? accountHeadroom(projection.account)
+        : round2(accountHeadroom(projection.account) + projection.account.essentialFixed - accountSpent - accountGoalOutside);
     const headroomAfter = round2(headroomBefore - accountInstallment);
     const account: AccountCheck = {
       accountId: projection.account.accountId,
@@ -795,6 +952,8 @@ export function evaluateAffordability(input: {
       basis: projection.account.basis,
       incomePeriods: projection.account.incomePeriods,
       estimatedGoalFunding: projection.account.estimatedGoalFunding,
+      spent: accountSpent,
+      goalMoneyOutside: accountGoalOutside,
       headroomBefore,
       installment: accountInstallment,
       headroomAfter,
@@ -807,7 +966,14 @@ export function evaluateAffordability(input: {
     // carryover and cap - so the figure is the one the check-in and the
     // Dashboard show; for any other period, what history and the schedules
     // predict, with no carryover (it is chosen at check-in time) and no cap.
-    const availableBefore = roomFromProjection(projection).available;
+    const room = roomFromProjection(projection).available;
+    const availableBefore =
+      spentHere === null
+        ? room
+        : roomLeftAfterSpending(
+            { essential: projection.flexible.essentialFixed, available: room, goalMoneyOutside: goalOutside },
+            spentHere,
+          );
     const flexibleInstallment = round2(
       convert(installmentTotal, currency, projection.flexible.currency, rates),
     );
@@ -824,6 +990,8 @@ export function evaluateAffordability(input: {
       carryover: projection.flexible.carryover ?? 0,
       cap: projection.flexible.cap ?? 0,
       goalMoneyOutside: projection.flexible.goalMoneyOutside ?? 0,
+      room,
+      spent: spentHere,
       availableBefore,
       installment: flexibleInstallment,
       availableAfter,
@@ -865,7 +1033,8 @@ export function evaluateAffordability(input: {
         };
       }
     }
-    const outcome: AffordOutcome = periodCash && !periodCash.passes ? "cannot_pay" : plans ? "fits" : "over_plan";
+    const outcome: AffordOutcome =
+      periodCash && !periodCash.passes ? "cannot_pay" : plans && periodCash?.status !== "dip" ? "fits" : "over_plan";
 
     return {
       key,
@@ -961,8 +1130,15 @@ export interface AffordSummary {
   outcome: AffordOutcome;
   /** Goes over the plan: the period over it by the most, how much, and where the payment's money would come from. */
   overPlan: (OverPlan & { period: PeriodInfo }) | null;
-  /** Cannot pay: the first payment date the account would be short on, and by how much (the account's currency). */
-  cannotPay: { period: PeriodInfo; date: Date; amount: number; currency: string; cash: CashCheck } | null;
+  /**
+   * Cannot pay: the first period the account would be short in, the date and
+   * by how much (the account's currency). `when` says which test fails: on
+   * the payment date (below its buffer), or after it (below zero before the
+   * next pay).
+   */
+  cannotPay: { period: PeriodInfo; date: Date; amount: number; currency: string; cash: CashCheck; when: "date" | "after" } | null;
+  /** Can pay, but the balance dips below the buffer before the next pay: the first such period, the day it is lowest, how low and how far below the buffer (account currency). */
+  cashDip: { period: PeriodInfo; date: Date; balance: number; buffer: number; below: number; currency: string } | null;
   /** Not viable and a cash plan was given: the largest equal payment, in the purchase's currency, the account can pay on every date (0 when none). */
   largestPayable: { amount: number; currency: string } | null;
 }
@@ -1048,14 +1224,22 @@ export function summarizeAfford(verdict: AffordVerdict, inputs: AffordSummaryInp
   const first = verdict.periods[0];
   if (!first) throw new Error("A verdict with no period has nothing to summarize");
   const timing = first.key === periodForDate(inputs.today).key ? "current" : "future";
-  const spent = timing === "current" ? round2(inputs.spent?.total ?? 0) : null;
+  // The plan check already took today's spending off (evaluateAffordability's
+  // `spent`): its figures are "left to spend" as they stand. Otherwise the
+  // room is turned into it here, as before.
+  const judgedWithSpending = first.flexible.spent !== null;
+  const spent = judgedWithSpending ? first.flexible.spent : timing === "current" ? round2(inputs.spent?.total ?? 0) : null;
   const outsideBudgets = timing === "current" ? (inputs.spent?.outsideBudgets ?? 0) : 0;
   const days = Math.max(1, daysRemainingInPeriod(inputs.today, first.period));
   const room = { essential: first.flexible.essentialFixed, goalMoneyOutside: first.flexible.goalMoneyOutside };
-  const left = {
-    before: roomLeftAfterSpending({ ...room, available: first.flexible.availableBefore }, spent ?? 0),
-    after: roomLeftAfterSpending({ ...room, available: first.flexible.availableAfter }, spent ?? 0),
-  };
+  const left = judgedWithSpending
+    ? { before: first.flexible.availableBefore, after: first.flexible.availableAfter }
+    : {
+        before: roomLeftAfterSpending({ ...room, available: first.flexible.availableBefore }, spent ?? 0),
+        after: roomLeftAfterSpending({ ...room, available: first.flexible.availableAfter }, spent ?? 0),
+      };
+  const roomBefore = first.flexible.room;
+  const roomAfter = round2(first.flexible.room - first.flexible.installment);
 
   const payment = verdict.installments[0];
   const accountCurrency = first.account.currency;
@@ -1072,10 +1256,29 @@ export function summarizeAfford(verdict: AffordVerdict, inputs: AffordSummaryInp
   let shortfall: AffordSummary["shortfall"] = null;
   let overPlan: AffordSummary["overPlan"] = null;
   let cannotPay: AffordSummary["cannotPay"] = null;
+  let cashDip: AffordSummary["cashDip"] = null;
   for (const period of verdict.periods) {
     if (period.overPlan && (!overPlan || period.overPlan.amount > overPlan.amount)) overPlan = { ...period.overPlan, period: period.period };
-    if (!cannotPay && period.cash && !period.cash.passes) {
-      cannotPay = { period: period.period, date: period.cash.date, amount: period.cash.shortfall, currency: period.account.currency, cash: period.cash };
+    const cash = period.cash;
+    if (!cannotPay && cash && !cash.passes) {
+      cannotPay = {
+        period: period.period,
+        date: cash.shortDate,
+        amount: cash.shortfall,
+        currency: period.account.currency,
+        cash,
+        when: cash.left < 0 ? "date" : "after",
+      };
+    }
+    if (!cashDip && cash && cash.status === "dip") {
+      cashDip = {
+        period: period.period,
+        date: cash.window.lowest.date,
+        balance: cash.window.lowest.balance,
+        buffer: cash.buffer,
+        below: cash.belowBuffer,
+        currency: period.account.currency,
+      };
     }
   }
   for (const period of verdict.failing) {
@@ -1107,8 +1310,8 @@ export function summarizeAfford(verdict: AffordVerdict, inputs: AffordSummaryInp
     left,
     perDay: { before: round2(left.before / days), after: round2(left.after / days) },
     split: {
-      before: splitLeft({ essential: room.essential, available: first.flexible.availableBefore }, left.before, inputs.budget, outsideBudgets),
-      after: splitLeft({ essential: room.essential, available: first.flexible.availableAfter }, left.after, inputs.budget, outsideBudgets),
+      before: splitLeft({ essential: room.essential, available: roomBefore }, left.before, inputs.budget, outsideBudgets),
+      after: splitLeft({ essential: room.essential, available: roomAfter }, left.after, inputs.budget, outsideBudgets),
     },
     about: { left: aboutAmount(left.after), perDay: aboutAmount(left.after / days) },
     account: {
@@ -1125,6 +1328,7 @@ export function summarizeAfford(verdict: AffordVerdict, inputs: AffordSummaryInp
     outcome: verdict.outcome,
     overPlan,
     cannotPay,
+    cashDip,
     largestPayable:
       verdict.viable || !inputs.cash
         ? null

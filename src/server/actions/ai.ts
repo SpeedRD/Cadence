@@ -12,7 +12,7 @@ import { aiAvailable, readBudgetConfig } from "@/lib/llm/budget";
 
 import { revalidateApp } from "./utils";
 
-import { getAffordAdvice, loadAffordAdviceFacts, type AffordAdviceOutcome } from "@/lib/data/ai-afford";
+import { affordAdviceFor, type AffordAdviceOutcome } from "@/lib/data/ai-afford";
 import { suggestCategories, type CategorizeOutcome } from "@/lib/data/ai-categorize";
 import { generateRecap, loadRecapFacts } from "@/lib/data/ai-recap";
 import { STATEMENT_MAX_BYTES, addStatementRow, checkStatement, fixStatementAmount, type StatementOutcome } from "@/lib/data/ai-statement";
@@ -68,21 +68,19 @@ export async function checkinAdviceAction(input: unknown): Promise<CheckinAdvice
   return getCheckinAdvice(facts);
 }
 
-/** C2: advice under an Afford verdict - which of the evaluated alternatives to take, and why. "Use this" only fills the form. */
+/** C2: the note under an Afford verdict, asked by the result itself once it is in (no tap). "Use this" only fills the form. */
 export async function affordAdviceAction(payload: unknown): Promise<AffordAdviceOutcome> {
   await requireAuth();
   if (!aiAvailable(readBudgetConfig())) return { ok: false, reason: "disabled" };
   const parsed = affordInputSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, reason: "rejected" };
   const [context, settings] = await Promise.all([getAppContext(), getSettings()]);
-  const facts = await loadAffordAdviceFacts(parsed.data, {
+  return affordAdviceFor(parsed.data, {
     ...context,
     bufferPercent: settings.bufferPercent,
     bufferFloorAmount: num(settings.bufferFloorAmount),
     bufferFloorCurrency: settings.bufferFloorCurrency,
   });
-  if (!facts) return { ok: false, reason: "not_evaluable" };
-  return getAffordAdvice(facts);
 }
 
 /**

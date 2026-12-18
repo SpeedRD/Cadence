@@ -19,6 +19,12 @@
  *     aside as irregular - unless the period next to it is as high, which
  *     is a raise, not a bonus. Income marked one-off never gets here (K5's
  *     estimate basis leaves it out).
+ *   - The oldest period of the walk far off the pay every newer period
+ *     agrees on (a job change split over several deposits, the pay before
+ *     a raise) is counted at that agreed pay: a lone dip or jump at the far
+ *     end of the walk is not the usual pay. A pay cut is not smoothed: two
+ *     low periods in a row are newer periods that disagree with the ones
+ *     before them, so nothing is replaced.
  *
  * The periods that remain are weighted toward the recent ones (the newest
  * counts `n` times, the oldest once), so a raise shows up within a period or
@@ -45,6 +51,13 @@ export const REPLACED_MIN_SHARE = 0.5;
 
 /** Fewest paying periods before the irregular rule applies: with two, neither can be told apart as the usual one. */
 export const MIN_PERIODS_FOR_IRREGULAR = 3;
+
+/**
+ * The oldest period counts at the newer periods' agreed pay when it is more
+ * than this share away from it (above or below), and every newer period is
+ * within PAYCHECK_TOLERANCE of that pay.
+ */
+export const OLDEST_OUTLIER_GAP = 0.25;
 
 /** One counted deposit (or check-in paycheck), as loadPeriodIncomeLines gives it. */
 export interface PaycheckLine {
@@ -135,8 +148,10 @@ export interface ProjectedIncomePeriod {
   counted: number;
   /** How many times it counts in the weighted average (newest highest). */
   weight: number;
-  /** `received` was above IRREGULAR_MULTIPLE x the usual pay, so only the usual pay counted. */
+  /** `received` was off the usual pay (a lone spike, or the oldest period far off the newer ones), so only the usual pay counted. */
   irregular: boolean;
+  /** Which way an irregular period was off: "above" (a lone spike, or the oldest far above), "below" (the oldest far below); null when it counted in full. */
+  offPattern: "above" | "below" | null;
   lines: RecognizedLine[];
 }
 
@@ -180,14 +195,26 @@ export function projectAccountIncome(history: ReadonlyArray<{ key: string; lines
   // neighbours are not high too is irregular, so two periods in a row at the
   // new pay count in full.
   const high = active.map((period) => period.received > usual * IRREGULAR_MULTIPLE);
+  // The oldest period against the pay the newer ones agree on (at least two
+  // newer periods, every one paid and within PAYCHECK_TOLERANCE of their
+  // median): far off it, it counts as that pay.
+  const newer = active.slice(0, -1).map((period) => period.received);
+  const agreed = median(newer);
+  const newerAgree = newer.length >= 2 && newer.every((amount) => amount > 0 && near(amount, agreed));
+  const oldest = active[n - 1].received;
+  const oldestOff: "above" | "below" | null =
+    newerAgree && Math.abs(oldest - agreed) > agreed * OLDEST_OUTLIER_GAP ? (oldest > agreed ? "above" : "below") : null;
   const read: ProjectedIncomePeriod[] = active.map((period, i) => {
-    const irregular = high[i] && !high[i - 1] && !high[i + 1];
+    const spike = high[i] && !high[i - 1] && !high[i + 1];
+    const outlier = i === n - 1 && oldestOff !== null;
+    const irregular = spike || outlier;
     return {
       key: period.key,
       received: period.received,
-      counted: irregular ? round2(usual) : period.received,
+      counted: outlier ? round2(agreed) : spike ? round2(usual) : period.received,
       weight: n - i,
       irregular,
+      offPattern: outlier ? oldestOff : spike ? "above" : null,
       lines: period.lines,
     };
   });

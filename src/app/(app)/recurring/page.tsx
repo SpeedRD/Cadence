@@ -1,5 +1,6 @@
 import { OutlookForecastNote, SubscriptionReviewCard } from "@/components/recurring/ai-cards";
 import { aiAvailable, readBudgetConfig } from "@/lib/llm/budget";
+import { subscriptionReviewState } from "@/lib/data/ai-subscriptions";
 import { CalendarRange, Calculator, PiggyBank, Plus, Repeat, Sparkles } from "lucide-react";
 import Link from "next/link";
 
@@ -78,6 +79,9 @@ export default async function RecurringPage() {
   const activeFromAfford = data.fromAfford.filter((row) => row.active).length;
 
   const aiOn = aiAvailable(readBudgetConfig());
+  // The review cached for today's set of subscriptions; reading it never
+  // calls the API (fix 5).
+  const subscriptionReview = aiOn ? await subscriptionReviewState(context.language) : null;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -135,7 +139,9 @@ export default async function RecurringPage() {
         </Card>
       ) : null}
 
-      {aiOn ? <SubscriptionReviewCard locale={context.language} /> : null}
+      {subscriptionReview && subscriptionReview.status !== "off" && subscriptionReview.status !== "too_few" ? (
+        <SubscriptionReviewCard initial={subscriptionReview} locale={context.language} />
+      ) : null}
 
       {/* Patterns in the organic ledger that look like an untracked bill
           (src/lib/recurring-detection.ts), scanned on every load of this

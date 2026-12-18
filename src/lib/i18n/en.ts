@@ -1133,13 +1133,37 @@ export const en = {
     breakdownCashLeft: "Left above the buffer",
     breakdownCashFits: (amount: string) => `Can pay - ${amount} to spare`,
     breakdownCashShort: (amount: string) => `Short by ${amount} on that date`,
+    breakdownCashLeftOnDate: (date: string) => `Left above the buffer on ${date}`,
+    cashWindowUntilPay: (date: string) => `Then, until the next pay on ${date}`,
+    cashWindowUntilEnd: (date: string) => `Then, to the end of the pay period (${date})`,
+    cashWindowPayments: (date: string, count: number) => `Payments due after ${date} (${count})`,
+    cashWindowNoPayments: (date: string) => `Nothing else is due in this account after ${date}.`,
+    cashWindowPay: "Pay expected",
+    cashWindowLater: "Later payments of this purchase",
+    cashWindowLowest: "Lowest balance",
+    cashWindowLowestOn: (date: string) => `on ${date}`,
+    cashWindowAboveBuffer: "Above the buffer at its lowest",
+    cashOk: (amount: string, date: string) => `Can pay - ${amount} to spare at its lowest (${date})`,
+    cashDip: (amount: string, date: string) => `Can pay, but it dips ${amount} below the buffer on ${date}`,
+    cashShortAfter: (amount: string, date: string) => `Can't pay - ${amount} below zero on ${date}`,
+    verdictDipsBuffer: "You can pay it, but it dips into your buffer",
+    cashDipSummary: (account: string, date: string, balance: string, below: string) =>
+      `You can pay it, but ${account} would drop to ${balance} on ${date}, ${below} below its buffer, before its next pay.`,
+    cashDipAlso: (account: string, date: string, below: string) => `${account} would also dip ${below} below its buffer on ${date}, before its next pay.`,
+    cannotPayAfterSummary: (account: string, date: string, amount: string) =>
+      `On ${date}, ${account} would be ${amount} below zero: the payments due after this one, before its next pay, take more than its whole buffer.`,
+    acknowledgeDipLabel: "I understand this dips into the buffer, and I'm recording it anyway.",
+    shortfallDip: (period: string, account: string, date: string, amount: string) =>
+      `${period}: on ${date}, ${account} would be ${amount} below its buffer before its next pay.`,
+    shortfallCashAfter: (period: string, account: string, date: string, amount: string) =>
+      `${period}: on ${date}, ${account} would be ${amount} below zero before its next pay.`,
     acknowledgeOverPlanLabel: "I understand this goes over the plan, and I'm recording it anyway.",
     shortfallOverPlan: (period: string, amount: string) => `${period}: goes over the plan by ${amount}.`,
     shortfallCash: (period: string, account: string, date: string, amount: string) =>
       `${period}: on ${date}, ${account} would be ${amount} short of paying it and keeping its buffer.`,
     incomeUsedHeading: "Paychecks the projection used",
     incomeUsedDescription:
-      "Each account's pay for this half of the month, learned from its recent paychecks: the newest counts most. A source with no pay in the last 2 comparable periods is not counted, income marked one-off never is, and a deposit far above the usual pay counts as the usual pay.",
+      "Each account's pay for this half of the month, learned from its recent paychecks: the newest counts most. A source with no pay in the last 2 comparable periods is not counted, income marked one-off never is, a deposit far above the usual pay counts as the usual pay, and so does the oldest period when it is far off the pay the newer ones agree on.",
     incomeUsedFor: (half: string, account: string, amount: string) => `${account}, ${half}: ${amount}`,
     incomeUsedHalfA: "1st-15th",
     incomeUsedHalfB: "16th-end",
@@ -1147,6 +1171,8 @@ export const en = {
     incomeUsedNothing: "nothing received",
     incomeUsedMoved: (from: string) => `recorded in ${from}, counted here`,
     incomeUsedIrregular: (counted: string) => `above the usual pay, counted as ${counted}`,
+    incomeUsedOutlier: (counted: string, below: boolean) =>
+      `counted as usual pay (${counted}) - far ${below ? "below" : "above"} the others`,
     incomeUsedCheckin: "check-in paycheck",
     incomeStopped: (account: string, last: string) =>
       `${account}: not counted - no pay since ${last}, so this source looks like it stopped.`,
@@ -1205,6 +1231,9 @@ export const en = {
     breakdownGoal: (goal: string | null) => (goal ? `Set aside for ${goal}` : "Set aside for goals"),
     breakdownEstimated: "estimated",
     breakdownEssential: "Essential fixed spending",
+    breakdownSpent: "Spent so far this period",
+    breakdownSpentHint: "your budget spending, essentials included",
+    breakdownGoalOutside: "Goal money moved outside the plan",
     breakdownPurchase: "This purchase",
     breakdownBuffer: "Protected buffer",
     breakdownCap: "Below zero before the pay",

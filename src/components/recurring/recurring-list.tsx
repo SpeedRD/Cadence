@@ -28,6 +28,7 @@ import {
   markPaidOffAction,
   toggleRecurringAction,
 } from "@/server/actions/recurring";
+import { recurringItemAnchor } from "@/lib/recurring-anchor";
 import { cn } from "@/lib/utils";
 
 import type { PeriodBreakdown } from "@/lib/afford-breakdown";
@@ -213,8 +214,9 @@ export function RecurringList({
         {rows.map((row) => (
           <li
             key={row.id}
+            id={recurringItemAnchor(row.id)}
             className={cn(
-              "flex items-center gap-3 py-3 first:pt-0 last:pb-0",
+              "flex scroll-mt-20 items-center gap-3 py-3 first:pt-0 last:pb-0 target:bg-muted/50",
               !row.active && "opacity-55",
             )}
           >

@@ -42,6 +42,9 @@ import type { RecurringSuggestion } from "@/lib/recurring-detection";
 import type { PostingSkipReason, RecurringPostingSummary } from "@/lib/recurring-posting";
 
 import type { SpendingSignals } from "@/lib/spending-signals";
+import { recurringItemHref } from "@/lib/recurring-anchor";
+
+import type { SubscriptionReview } from "@/lib/data/ai-subscriptions";
 
 import type { RecurringPostingFailure } from "@/lib/data/context";
 import type { GoalRoadmapStatus } from "@/lib/data/payday";
@@ -64,6 +67,7 @@ export const INSIGHT_SOURCES = [
   "missed_charge",
   "fx_cost",
   "uncategorized",
+  "subscription_review",
 ] as const;
 export type InsightSource = (typeof INSIGHT_SOURCES)[number];
 
@@ -102,6 +106,7 @@ export type InsightEvidence =
  *   goal_forecast_risk   `${goalId}:${periodKey}` - the first short period
  *   recurring_suggestion `${accountId}:${merchantKey}` - permanent, like its own table
  *   posting_run_failed   `run` - not dismissible
+ *   subscription_review  `overlap:${sortedItemIds}` or `review:${itemId}` - the finding
  */
 export interface InsightRef {
   source: InsightSource;
@@ -131,6 +136,7 @@ const DISMISSAL_KEY_SHAPES: Record<InsightSource, RegExp> = {
   missed_charge: /^[^:]+:\d{4}-\d{2}-\d{2}$/,
   fx_cost: /^\d{4}-\d{2}$/,
   uncategorized: /^\d{4}-\d{2}-\d{2}$/,
+  subscription_review: /^(overlap:[^:,]+(,[^:,]+)+|review:[^:,]+)$/,
 };
 
 /** A dismissal older than this many days is dropped by the Inbox's daily clean-up. */
@@ -194,6 +200,12 @@ export interface InsightContext {
   goalForecasts: GoalForecast[];
   /** The Smart Inbox's spending signals (src/lib/spending-signals.ts); absent or null on a hand-built context. */
   spendingSignals?: SpendingSignals | null;
+  /**
+   * The subscription review cached for today's set of subscriptions (fix 5,
+   * subscriptionReviewState - the cache only, never a request); absent or
+   * null when there is none, AI is off or on a hand-built context.
+   */
+  subscriptionReview?: SubscriptionReview | null;
 }
 
 export type InsightDetector = (context: InsightContext) => Insight[];
@@ -615,6 +627,35 @@ export const detectUncategorized: InsightDetector = ({ dictionary, spendingSigna
 };
 
 /**
+ * The subscription review's findings (fix 5), one dismissible item each: an
+ * overlap group (keyed by its items, so the same group stays dismissed) and
+ * a subscription worth a second look (keyed by the item). Each links to the
+ * item's row on Recurring. The wording is the review's own, which passed
+ * the guardrails when it was cached.
+ */
+export const detectSubscriptionReview: InsightDetector = ({ dictionary, subscriptionReview }) => {
+  if (!subscriptionReview) return [];
+  const t = dictionary.ai.signals;
+  const groups = subscriptionReview.overlaps
+    .filter((group) => group.items.length >= 2)
+    .map((group) => {
+      const ids = group.items.map((item) => item.id).sort();
+      return signalInsight(
+        "subscription_review",
+        `overlap:${ids.join(",")}`,
+        t.subscriptionOverlapTitle(group.kind),
+        [{ kind: "text", label: t.subscriptionItems, value: group.items.map((item) => item.name).join(", ") }],
+        recurringItemHref(group.items[0].id),
+        group.why,
+      );
+    });
+  const singles = subscriptionReview.review.map((item) =>
+    signalInsight("subscription_review", `review:${item.id}`, t.subscriptionReviewTitle(item.name), [], recurringItemHref(item.id), item.why),
+  );
+  return [...groups, ...singles];
+};
+
+/**
  * The registry. Order matters only within a severity: the Inbox lists
  * critical insights first, then advisory, each group in this order and then
  * in each detector's own order.
@@ -633,6 +674,7 @@ export const INSIGHT_DETECTORS: readonly InsightDetector[] = [
   detectMissedCharges,
   detectFxCost,
   detectUncategorized,
+  detectSubscriptionReview,
 ];
 
 const SEVERITY_RANK: Record<InsightSeverity, number> = { critical: 0, advisory: 1 };

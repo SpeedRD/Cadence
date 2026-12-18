@@ -32,7 +32,9 @@ export type AiFeature = (typeof AI_FEATURES)[number];
 export const DEFAULT_DAILY_CAPS: Record<AiFeature, number> = {
   email: 0.15,
   checkin_advice: 0.3,
-  afford_advice: 0.4,
+  // Asked by itself after every Afford check (fix 4): about $0.005 a fresh
+  // check, nothing for a repeat (cached); $1 is ~60 worst-case calls a day.
+  afford_advice: 1,
   statement: 0.75,
   inbox: 0.1,
   categorize: 0.2,

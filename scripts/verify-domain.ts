@@ -19208,7 +19208,8 @@ async function main() {
         const verdict = await evaluate({ totalAmount: 75, installments: 1, firstDate: sToday });
         const summary = summaryOf(verdict);
         const period = verdict.periods[0];
-        eq("example: Viable, Jul 16-31 confirmed at 15,000 -> 9,750 in the table, and the summary's left to spend 9,000 -> 3,750 (was: no summary)", `${verdict.viable}:${period.flexible.availableBefore}:${period.flexible.availableAfter}:${summary?.left.before}:${summary?.left.after}`, "true:15000:9750:9000:3750");
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so the table now shows 9,000 -> 3,750 (the room of 15,000 is kept as flexible.room).
+        eq("example: Viable, Jul 16-31 confirmed at 15,000; the table and the summary's left to spend both read 9,000 -> 3,750", `${verdict.viable}:${period.flexible.room}:${period.flexible.availableBefore}:${period.flexible.availableAfter}:${summary?.left.before}:${summary?.left.after}`, "true:15000:9000:3750:9000:3750");
         eq("example: 6,000 spent so far, 11 days left counting today, per day 818.18 -> 340.91, about 340 a day", `${summary?.spent}:${summary?.days}:${summary?.perDay.before}:${summary?.perDay.after}:${summary?.about.perDay}:${summary?.about.left}`, "6000:11:818.18:340.91:340:3750");
         eq("example: the headline, in English", summary ? say(en, "summaryViable", sCompact(summary.about.left, "DOP"), sCompact(summary.about.perDay, "DOP"), summary.days) : "(no summary)", "Viable. After this purchase you would still have about DOP 3,750 to spend until the next check-in (about DOP 340 a day for 11 days).");
         eq("example: the headline, in Spanish", summary ? say(es, "summaryViable", sCompact(summary.about.left, "DOP"), sCompact(summary.about.perDay, "DOP"), summary.days) : "(no summary)", "Viable. Después de esta compra aún tendrías unos DOP 3,750 para gastar hasta el próximo check-in (unos DOP 340 al día durante 11 días).");
@@ -19222,7 +19223,8 @@ async function main() {
         // The consistency the summary owes the rest of the app.
         const leftover = await sRoom.periodLeftover(julB, sContext);
         eq("consistency: left to spend before the purchase (9,000) is the carryover the next check-in would offer from Jul 16-31 (plan room less budget spending)", `${summary?.left.before}`, `${leftover.amount}`);
-        eq("consistency: left to spend after the purchase is the table's Available after (9,750) less the spending so far (6,000)", `${summary?.left.after}`, `${Math.round((period.flexible.availableAfter - (summary?.spent ?? NaN)) * 100) / 100}`);
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so the table's figure already is left to spend.
+        eq("consistency: left to spend after the purchase is the table's Available after (3,750), the spending so far (6,000) already taken off", `${summary?.left.after}:${round2(period.flexible.room - period.flexible.installment - (summary?.spent ?? NaN))}`, `${period.flexible.availableAfter}:${period.flexible.availableAfter}`);
       }
 
       console.log("-- the account view: ledger balance now and after, its buffer --");
@@ -19237,9 +19239,10 @@ async function main() {
       {
         const verdict = await evaluate({ totalAmount: 250, installments: 1, firstDate: sToday });
         const summary = summaryOf(verdict);
-        eq("not viable: Jul 16-31 would be 2,500 short, and EUR 214.28 is the largest payment that still fits (DOP 14,999.60)", summary ? `${verdict.viable}:${toISODate(summary.shortfall?.period.start ?? new Date(0))}:${summary.shortfall?.amount}:${summary.shortfall?.currency}:${summary.largestFit?.amount}:${summary.largestFit?.currency}` : "(no summary)", "false:2027-07-16:2500:DOP:214.28:EUR");
-        eq("not viable: a cent more than the largest fit no longer fits", summary?.largestFit ? Math.round(summary.largestFit.amount * 100 + 1) / 100 * 70 > 15000 : "(no summary)", true);
-        eq("not viable: the headline, in English", summary?.shortfall && summary.largestFit ? say(en, "summaryNotViable", "Jul 16-31", sMoney(summary.shortfall.amount, summary.shortfall.currency), sMoney(summary.largestFit.amount, summary.largestFit.currency), summary.payments) : "(no summary)", "Not viable. Jul 16-31 would be DOP 2,500.00 short. The largest payment that would still fit is €214.28.");
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so the shortfall is the 8,500 "left to spend" already showed (it said 2,500 before - the reported bug), and the largest fit is what is left, 9,000.
+        eq("not viable: Jul 16-31 would be 8,500 short, and EUR 128.57 is the largest payment that still fits (DOP 8,999.90)", summary ? `${verdict.viable}:${toISODate(summary.shortfall?.period.start ?? new Date(0))}:${summary.shortfall?.amount}:${summary.shortfall?.currency}:${summary.largestFit?.amount}:${summary.largestFit?.currency}` : "(no summary)", "false:2027-07-16:8500:DOP:128.57:EUR");
+        eq("not viable: a cent more than the largest fit no longer fits", summary?.largestFit ? Math.round(summary.largestFit.amount * 100 + 1) / 100 * 70 > 9000 : "(no summary)", true);
+        eq("not viable: the headline, in English", summary?.shortfall && summary.largestFit ? say(en, "summaryNotViable", "Jul 16-31", sMoney(summary.shortfall.amount, summary.shortfall.currency), sMoney(summary.largestFit.amount, summary.largestFit.currency), summary.payments) : "(no summary)", "Not viable. Jul 16-31 would be DOP 8,500.00 short. The largest payment that would still fit is €128.57.");
         eq("not viable: left to spend goes 9,000 -> 8,500 over", `${summary?.left.before}:${summary?.left.after}:${summary ? say(en, "summaryOver", sMoney(-summary.left.after, "DOP")) : ""}`, "9000:-8500:DOP 8,500.00 over");
       }
 
@@ -19248,8 +19251,9 @@ async function main() {
         await prisma.recurringItem.create({ data: { name: "Verify Summary Gym", amount: 1000, currency: "DOP", frequency: "MONTHLY", anchorDay: 3, nextDate: civilDate(2027, 8, 3), kind: "SUBSCRIPTION", active: true, accountId: popular.id } });
         const verdict = await evaluate({ totalAmount: 100, installments: 2, firstDate: sToday, frequency: "BIWEEKLY" });
         const summary = summaryOf(verdict);
-        eq("several: Jul 16-31 keeps 11,500 above the buffer, Aug 1-15 10,500 (17,000 - 1,000 - 2,000 - 3,500): Aug 1-15 is the tightest", summary?.tightest ? `${verdict.periods.map((p) => p.account.headroomAfter).join(",")}:${toISODate(summary.tightest.period.start)}:${summary.tightest.aboveBuffer}:${summary.tightest.currency}` : "(no summary)", "11500,10500:2027-08-01:10500:DOP");
-        eq("several: the line, in English", summary?.tightest ? say(en, "summaryTightest", "Aug 1-15", sMoney(summary.tightest.aboveBuffer, summary.tightest.currency)) : "(no summary)", "Tightest period: Aug 1-15, with DOP 10,500.00 above the buffer after its payment.");
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so Jul 16-31 keeps 5,500 (11,500 less the 6,000 spent) and becomes the tightest.
+        eq("several: Jul 16-31 keeps 5,500 above the buffer (6,000 already spent), Aug 1-15 10,500 (17,000 - 1,000 - 2,000 - 3,500): Jul 16-31 is the tightest", summary?.tightest ? `${verdict.periods.map((p) => p.account.headroomAfter).join(",")}:${toISODate(summary.tightest.period.start)}:${summary.tightest.aboveBuffer}:${summary.tightest.currency}` : "(no summary)", "5500,10500:2027-07-16:5500:DOP");
+        eq("several: the line, in English", summary?.tightest ? say(en, "summaryTightest", "Jul 16-31", sMoney(summary.tightest.aboveBuffer, summary.tightest.currency)) : "(no summary)", "Tightest period: Jul 16-31, with DOP 5,500.00 above the buffer after its payment.");
         eq("several: the first period's left to spend takes only its own payment: 9,000 -> 5,500, two payments in the plan, one in Jul 16-31", summary ? `${summary.left.before}:${summary.left.after}:${summary.payments}:${summary.account.payments}` : "(no summary)", "9000:5500:2:1");
         await prisma.recurringItem.deleteMany({ where: { name: "Verify Summary Gym" } });
       }
@@ -20153,7 +20157,8 @@ async function main() {
         proveAdds("fits", period);
         const b = breakdownOf(period);
         eq("fits: viable, decided by all accounts (17,800 left vs the dollar account's USD 330, about 19,800)", `${verdict.viable}:${b?.deciding.check}:${b?.deciding.after}:${b?.other.after}:${b?.other.currency}`, "true:flexible:17800:330:USD");
-        eq("fits: the lines read income 73,000, scheduled 40,200 (3 payments), this purchase 6,000, buffer 9,000", JSON.stringify(b?.deciding.lines.map((line) => [line.key, line.amount])), JSON.stringify([["income", 73000], ["scheduled", 40200], ["purchase", 6000], ["buffer", 9000]]));
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so its sum shows "spent so far" (0 here) in place of essentials.
+        eq("fits: the lines read income 73,000, scheduled 40,200 (3 payments), spent so far 0, this purchase 6,000, buffer 9,000", JSON.stringify(b?.deciding.lines.map((line) => [line.key, line.amount])), JSON.stringify([["income", 73000], ["scheduled", 40200], ["spent", 0], ["purchase", 6000], ["buffer", 9000]]));
         eq("fits: the scheduled list is the three payments, in their own currencies", JSON.stringify(b?.deciding.scheduled.map((p) => `${p.name}:${p.amount}:${p.currency}`)), JSON.stringify(["Verify Break Rent:30000:DOP", "Verify Break Stream:20:USD", "Verify Break Car:9000:DOP"]));
         eq("fits: the result reads 'Fits - DOP 17,800.00 to spare'; the other line names the account", `${say("breakdownFits", money(b?.deciding.after ?? NaN, "DOP"))} | ${say("breakdownOtherAccount", "Verify Break Dollar", money(b?.other.after ?? NaN, "USD"), true)}`, "Fits - DOP 17,800.00 to spare | Verify Break Dollar alone: $330.00 above its buffer");
         eq("fits: the account check's own list is its one payment, summing to its scheduled line", `${b?.other.scheduled.map((p) => p.name).join(",")}:${b?.other.lines.find((line) => line.key === "scheduled")?.amount}`, "Verify Break Stream:20");
@@ -20166,7 +20171,8 @@ async function main() {
         proveAdds("account short", period);
         const b = breakdownOf(period);
         eq("account short: not viable, decided by Main, 1,000 short; all accounts still has 16,800", `${verdict.viable}:${b?.deciding.check}:${b?.deciding.shortfall}:${b?.other.passes}:${b?.other.after}`, "false:account:1000:true:16800");
-        eq("account short: Main's lines read 40,000 - 30,000 - 7,000 - 4,000 = -1,000", JSON.stringify(b?.deciding.lines.map((line) => [line.key, line.sign * line.amount])), JSON.stringify([["income", 40000], ["scheduled", -30000], ["purchase", -7000], ["buffer", -4000]]));
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so its sum shows "spent so far" (0 here).
+        eq("account short: Main's lines read 40,000 - 30,000 - 0 spent - 7,000 - 4,000 = -1,000", JSON.stringify(b?.deciding.lines.map((line) => [line.key, line.sign * line.amount])), JSON.stringify([["income", 40000], ["scheduled", -30000], ["spent", -0], ["purchase", -7000], ["buffer", -4000]]));
         eq(
           "account short: the result names the same shortfall as the existing 'Where it falls short' line",
           `${say("breakdownShort", money(b?.deciding.shortfall ?? NaN, "DOP"))} | ${say("accountShortfall", "Mar 16-31", "Verify Break Main", money(period.account.shortfall, "DOP"))}`,
@@ -20210,7 +20216,7 @@ async function main() {
         const recorded = bBreak.recordedPlanBreakdown as ((verdict: unknown, name: string, rates: RateTable) => BPeriod | null) | undefined;
         const b = recorded ? recorded(recheck.verdict, "Verify Break Plan", bRates) : null;
         eq("re-check: the badge says short by 1,000 on Main in Mar 16-31, and the breakdown it opens is that period and check", `${viability.status === "short" ? `${viability.periodKey}:${viability.check}:${viability.shortfall}` : "on track"}|${b?.key}:${b?.deciding.check}:${b?.deciding.shortfall}`, "2029-03-B:account:1000|2029-03-B:account:1000");
-        eq("re-check: the plan's payment is among what is scheduled (no purchase line), and the lines add up to the re-check's own figure", `${b?.deciding.lines.map((line) => line.key).join(",")}:${b ? total(b.deciding.lines) : NaN}:${recheck.verdict.periods[0].account.headroomAfter}:${b?.deciding.scheduled.map((p) => p.name).join(",")}`, "income,scheduled,buffer:-1000:-1000:Verify Break Rent,Verify Break Plan");
+        eq("re-check: the plan's payment is among what is scheduled (no purchase line), and the lines add up to the re-check's own figure", `${b?.deciding.lines.map((line) => line.key).join(",")}:${b ? total(b.deciding.lines) : NaN}:${recheck.verdict.periods[0].account.headroomAfter}:${b?.deciding.scheduled.map((p) => p.name).join(",")}`, "income,scheduled,spent,buffer:-1000:-1000:Verify Break Rent,Verify Break Plan"); // Flipped deliberately (fix 1): the re-check of a plan in today's period counts the spending so far too.
         eq("re-check: the other check adds up the same way (all accounts 16,800)", `${b ? total(b.other.lines) : NaN}:${recheck.verdict.periods[0].flexible.availableAfter}`, "16800:16800");
         await prisma.recurringItem.update({ where: { id: plan.id }, data: { amount: 500 } });
         const onTrack = await bAfford.recheckAffordItem(plan.id, bContext);
@@ -20245,9 +20251,10 @@ async function main() {
         proveAdds("confirmed", period);
         const b = breakdownOf(period);
         const all = b?.deciding.check === "flexible" ? b.deciding : b?.other;
-        eq("confirmed: the period is confirmed and the all-accounts sum carries the 2,000 essentials and the 500 cap", `${period.confirmed}:${all?.lines.map((line) => line.key).join(",")}:${all?.lines.find((line) => line.key === "essential")?.amount}:${all?.lines.find((line) => line.key === "cap")?.amount}`, "true:income,scheduled,essential,purchase,buffer,cap:2000:500");
+        // Flipped deliberately (fix 1, 2026-12-18): today's pay period is judged on what is left after the spending so far, the "Left to spend this period" figure, so the 2,000 of planned essentials give way to what was actually spent (spending includes essentials; 0 so far here).
+        eq("confirmed: the period is confirmed and the all-accounts sum carries what was spent so far in place of the 2,000 essentials, and the 500 cap", `${period.confirmed}:${all?.lines.map((line) => line.key).join(",")}:${all?.lines.find((line) => line.key === "spent")?.amount}:${all?.lines.find((line) => line.key === "cap")?.amount}:${period.flexible.essentialFixed}`, "true:income,scheduled,spent,purchase,buffer,cap:0:500:2000");
         const mainSide = b?.deciding.check === "account" ? b.deciding : b?.other;
-        eq("confirmed: Main's sum carries its share of the essentials (its part of the income)", `${mainSide?.lines.find((line) => line.key === "essential")?.amount}:${period.account.essentialFixed}`, `${period.account.essentialFixed}:${period.account.essentialFixed}`);
+        eq("confirmed: Main's sum carries its share of the spending in place of its share of the essentials", `${mainSide?.lines.find((line) => line.key === "spent")?.amount}:${mainSide?.lines.some((line) => line.key === "essential")}:${period.account.essentialFixed > 0}`, "0:false:true");
       }
     } finally {
       await bWipe();
@@ -20409,7 +20416,11 @@ async function main() {
         const flexibleBreakdown = r.period.breakdown.deciding.check === "flexible" ? r.period.breakdown.deciding : r.period.breakdown.other;
         eq(
           `${label}: every reader shows the same room ${available} - the confirmed card's sum, the re-opened check-in, Afford's projection and check, the outlook, the Afford breakdown`,
-          [r.room.available, r.cardSum, r.drafted.available, oAffordRules.roomFromProjection(r.projected).available, r.period.flexible.availableBefore, r.outlook.left, oOutlook.outlookTotal(r.outlook.lines), round2(flexibleBreakdown.after + 100)].join(","),
+          // Afford judges today's period on what is left after the spending so
+          // far (fix 1, 2026-12-18): its room is flexible.room, and its
+          // breakdown's figure is read back to the room by adding the spending
+          // (the 3,000 dinner) and taking the essentials it stands in for off.
+          [r.room.available, r.cardSum, r.drafted.available, oAffordRules.roomFromProjection(r.projected).available, r.period.flexible.room, r.outlook.left, oOutlook.outlookTotal(r.outlook.lines), round2(flexibleBreakdown.after + 100 + (r.period.flexible.spent ?? 0) - r.period.flexible.essentialFixed)].join(","),
           Array(8).fill(available).join(","),
         );
       };
@@ -20429,7 +20440,8 @@ async function main() {
       sameRoom("after", after, 21500.5);
       eq("after: the re-opened check-in carries it as draft.oneOffIncome (one deposit)", `${after.draft.oneOffIncome}:${after.draft.oneOffIncomeCount}:${after.draft.isEditingConfirmed}`, "5000.5:1:true");
       eq("after: Budgets' and the Dashboard's unallocated grow by it (15,500 -> 20,500.50), and the headline says so", `${after.room.unallocated}:${after.unallocated}:${after.headline.over}:${after.headline.unbudgetedRoom}`, "20500.5:20500.5:true:20500.5");
-      eq("after: Afford's account check for Main has it too (20,000 + 5,000.50 - 1,500 - 2,000), with a one-off line", `${after.period.account.headroomBefore}:${after.period.account.oneOffIncome}:${(after.period.breakdown.deciding.check === "account" ? after.period.breakdown.deciding : after.period.breakdown.other).lines.find((line) => line.key === "oneOff")?.amount}`, "21500.5:5000.5:5000.5");
+      // Flipped deliberately (fix 1): today's period also takes the 3,000 spent so far off the account's part.
+      eq("after: Afford's account check for Main has it too (20,000 + 5,000.50 - 1,500 - 2,000 - 3,000 spent), with a one-off line", `${after.period.account.headroomBefore}:${after.period.account.oneOffIncome}:${(after.period.breakdown.deciding.check === "account" ? after.period.breakdown.deciding : after.period.breakdown.other).lines.find((line) => line.key === "oneOff")?.amount}`, "18500.5:5000.5:5000.5");
       eq("after: the outlook lists it as a one-off line", after.outlook.lines.find((line) => line.key === "oneOff")?.amount, 5000.5);
       eq("after: nothing projected forward - Dec 16-31 and Jan 1-15 keep the same income and room", JSON.stringify(after.later.map((p) => [p.flexible.income, p.flexible.oneOffIncome ?? 0, oAffordRules.roomFromProjection(p).available])), JSON.stringify(before.later.map((p) => [p.flexible.income, p.flexible.oneOffIncome ?? 0, oAffordRules.roomFromProjection(p).available])));
       eq("after: the income estimate (what averages read) is unchanged for every period", JSON.stringify([...after.estimate.values()].map((f) => f.total)), JSON.stringify([...before.estimate.values()].map((f) => f.total)));
@@ -20741,6 +20753,7 @@ async function main() {
     }
   }
 
+  const aff4Sentences = (text: string) => text.split(/(?<=[.!?])\s+/).filter((part) => part.trim()).length;
   console.log("\n== A1/A2: Afford's three outcomes and the income learned from paychecks ==");
   {
     // Fictional figures only. Display DOP; rates USD 1 / DOP 60. Buffer 10%
@@ -20802,6 +20815,90 @@ async function main() {
     eq("worseOutcome ranks cannot_pay over over_plan over fits", [aRules.worseOutcome("fits", "over_plan"), aRules.worseOutcome("cannot_pay", "over_plan"), aRules.worseOutcome("fits", "fits")].join(","), "over_plan,cannot_pay,fits");
     eq("accountHeadroom counts the account's carryover and cap shares (A1)", aRules.accountHeadroom({ income: 30000, committed: 25000, essentialFixed: 0, buffer: 3000, oneOffIncome: 0, carryover: 5000, cap: 500 }), 6500);
     eq("... and without them it is what it always was", aRules.accountHeadroom({ income: 30000, committed: 25000, essentialFixed: 0, buffer: 3000 }), 2000);
+
+    console.log("-- fix 2: a lone dip (or jump) in the oldest period counts as the usual pay; a pay cut does not --");
+    const split = (key: string, amounts: number[]) => ({ key, lines: amounts.map((amount, i) => line(key, amount, civilDate(2033, 1, 10 + i))) });
+    const jobChange = aPattern.projectAccountIncome([split("p0", [30000]), split("p1", [30000]), split("p2", [30000]), split("p3", [9000, 6000, 5000])]);
+    eq("the live shape: X, X, X and an oldest period of about two-thirds of X over three deposits projects exactly X", `${jobChange.amount}:${jobChange.periods[3].irregular}:${jobChange.periods[3].offPattern}:${jobChange.periods[3].counted}`, "30000:true:below:30000");
+    eq("... the newer periods count in full", jobChange.periods.slice(0, 3).every((p) => !p.irregular && p.counted === 30000), true);
+    const cut = aPattern.projectAccountIncome(hist([20000, 20000, 30000, 30000]));
+    eq("a genuine pay cut (two low periods in a row) is NOT smoothed away: (20,000x4 + 20,000x3 + 30,000x2 + 30,000x1) / 10", `${cut.amount}:${cut.periods.some((p) => p.irregular)}`, "23000:false");
+    const cutLonger = aPattern.projectAccountIncome(hist([20000, 20000, 20000, 30000]));
+    eq("once the newer periods agree on the cut, the old pay at the far end counts at the new one", `${cutLonger.amount}:${cutLonger.periods[3].offPattern}`, "20000:above");
+    const oldHigh = aPattern.projectAccountIncome(hist([30000, 30000, 30000, 45000]));
+    eq("an oldest period far above (50%) the agreed pay counts as it too", `${oldHigh.amount}:${oldHigh.periods[3].offPattern}:${oldHigh.periods[3].counted}`, "30000:above:30000");
+    const near = aPattern.projectAccountIncome(hist([30000, 30000, 30000, 24000]));
+    eq("an oldest period only 20% off (within the 25% gap) counts in full: (30,000x9 + 24,000) / 10", `${near.amount}:${near.periods[3].irregular}`, "29400:false");
+    eq("the spike rule is unchanged: a lone bonus mid-walk counts at the usual pay", `${spike.periods[1].offPattern}:${spike.amount}`, "above:24000");
+    eq("two newer periods are enough to agree; one is not", `${aPattern.projectAccountIncome(hist([30000, 30000, 15000])).amount}:${aPattern.projectAccountIncome(hist([30000, 15000])).periods.some((p) => p.irregular)}`, "30000:false");
+
+    console.log("-- fix 1: today's period's plan check takes the spending so far off --");
+    const livePeriod = periodForDate(civilDate(2033, 3, 25));
+    const nextLive = periodInfo({ year: 2033, month: 4, period: "A" });
+    const liveProjection = (period: typeof livePeriod, essential = 0): import("../src/lib/afford").PeriodProjection => ({
+      period,
+      confirmed: false,
+      account: { accountId: "live", name: "Verify Live", currency: "DOP", income: 30000, committed: 13450, buffer: 3000, essentialFixed: essential, basis: "average", incomePeriods: 6, estimatedGoalFunding: 0 },
+      flexible: { currency: "DOP", income: 30000, committed: 13450, buffer: 3000, estimatedGoalFunding: 0, essentialFixed: essential, incomePeriods: 6 },
+      essentialFixedBasis: essential > 0 ? "budget" : "unset",
+      estimatedGoals: [],
+      goalPlans: [],
+      historyPeriods: 6,
+    });
+    const liveBuy = (date: Date, amount: number) => [{ index: 1, date, amount, periodKey: periodForDate(date).key }];
+    const liveSpent = { periodKey: livePeriod.key, total: 7100 };
+    const liveVerdict = aRules.evaluateAffordability({ installments: liveBuy(civilDate(2033, 3, 25), 8163), currency: "DOP", projections: new Map([[livePeriod.key, liveProjection(livePeriod)]]), rates: aRates, spent: liveSpent });
+    const lp = liveVerdict.periods[0];
+    eq("the live shape: room 13,550, spent 7,100, purchase 8,163 -> 6,450 left before, 1,713 over after", `${lp.flexible.room}:${lp.flexible.spent}:${lp.flexible.availableBefore}:${lp.flexible.availableAfter}`, "13550:7100:6450:-1713");
+    eq("... outcome (2): you can pay it, but it goes over this period's plan by 1,713 (no longer 'Fits')", `${liveVerdict.outcome}:${lp.overPlan?.amount}:${lp.overPlan?.check}`, "over_plan:1713:flexible");
+    eq("... the per-account row agrees: 6,450 before, -1,713 after (was 'Fits - 5,151 to spare'-style)", `${lp.account.spent}:${lp.account.headroomBefore}:${lp.account.headroomAfter}:${lp.account.passes}`, "7100:6450:-1713:false");
+    eq("... where it comes from: the 6,450 left for budgets, then 1,713 of the buffer", JSON.stringify(lp.overPlan?.sources), JSON.stringify({ budgets: 6450, goals: 0, buffer: 1713, beyond: 0 }));
+    const liveSummary = aRules.summarizeAfford(liveVerdict, { today: civilDate(2033, 3, 20), rates: aRates, budget: { overallBudget: null, hasBudget: false, periodBudget: 0 }, spent: { total: 7100, outsideBudgets: 0 }, balance: 50000 });
+    eq("... the headline, 'Left to spend this period' and 'largest payment that fits' all say the same", `${liveSummary.overPlan?.amount}:${liveSummary.left.before}:${liveSummary.left.after}:${liveSummary.spent}:${liveSummary.largestFit?.amount}`, "1713:6450:-1713:7100:6450");
+    eq("... the breakdown replaces essentials with 'spent so far' and adds up to the check's own figure", `${lp.breakdown.deciding.lines.map((l) => l.key).join(",")}:${round2(lp.breakdown.deciding.lines.reduce((sum, l) => sum + l.sign * l.amount, 0))}`, "income,scheduled,spent,purchase,buffer:-1713");
+    const essentialVerdict = aRules.evaluateAffordability({ installments: liveBuy(civilDate(2033, 3, 25), 8163), currency: "DOP", projections: new Map([[livePeriod.key, liveProjection(livePeriod, 2000)]]), rates: aRates, spent: liveSpent });
+    eq("with 2,000 of essentials planned: spending already holds what they cost so far, so the same 6,450 is left (no double count)", `${essentialVerdict.periods[0].flexible.room}:${essentialVerdict.periods[0].flexible.availableBefore}:${essentialVerdict.periods[0].account.headroomBefore}`, "11550:6450:6450");
+    const futureVerdict = aRules.evaluateAffordability({ installments: liveBuy(civilDate(2033, 4, 5), 8163), currency: "DOP", projections: new Map([[nextLive.key, liveProjection(nextLive)]]), rates: aRates, spent: liveSpent });
+    eq("a future period is unchanged: today's spending does not touch it (fits, 5,387 to spare)", `${futureVerdict.outcome}:${futureVerdict.periods[0].flexible.spent}:${futureVerdict.periods[0].flexible.availableAfter}`, "fits:null:5387");
+    const noSpent = aRules.evaluateAffordability({ installments: liveBuy(civilDate(2033, 3, 25), 8163), currency: "DOP", projections: new Map([[livePeriod.key, liveProjection(livePeriod)]]), rates: aRates });
+    eq("without `spent` (the Recurring form's room check, the outlook) the verdict is the plan's alone, as before", `${noSpent.outcome}:${noSpent.periods[0].flexible.availableBefore}:${noSpent.periods[0].account.spent}`, "fits:13550:null");
+    const twoAccounts = { ...liveProjection(livePeriod), flexible: { ...liveProjection(livePeriod).flexible, income: 60000 } };
+    eq("a second paying account: this one carries half the spending, its income share", aRules.evaluateAffordability({ installments: liveBuy(civilDate(2033, 3, 25), 100), currency: "DOP", projections: new Map([[livePeriod.key, twoAccounts]]), rates: aRates, spent: liveSpent }).periods[0].account.spent, 3550);
+
+    console.log("-- fix 3: the cash box runs on to the end of the period and the next pay --");
+    const dec = (day: number) => civilDate(2033, 12, day);
+    const decKey = periodForDate(dec(18)).key;
+    const cashPlan = (balance: number, flows: { day: Date; amount: number; name?: string }[], buffers: Record<string, number> = { [decKey]: 5000 }) => ({
+      accountId: "c",
+      currency: "DOP",
+      balance,
+      flows: flows.map((flow) => ({ date: flow.day, amount: flow.amount, kind: flow.amount > 0 ? ("income" as const) : ("payment" as const), name: flow.name ?? (flow.amount > 0 ? null : "Verify bill") })),
+      bufferByPeriod: buffers,
+    });
+    const lateDec = [{ day: dec(22), amount: -9000 }, { day: dec(26), amount: -6000 }, { day: dec(30), amount: -4000 }, { day: dec(31), amount: 30000 }];
+    const okCash = aRules.cashChecks(cashPlan(66000, lateDec), liveBuy(dec(18), 20482), "DOP", aRates).get(decKey)!;
+    eq("the live shape: on Dec 18 the box still says 40,518 above the buffer", `${okCash.left}:${okCash.window.flows.filter((f) => f.kind === "payment").length}:${okCash.window.payments}`, "40518:3:19000");
+    eq("... then the 19,000 due Dec 22-30 bring it to 26,518 on Dec 30 - 21,518 above the buffer - before the Dec 31 pay", `${toISODate(okCash.window.lowest.date)}:${okCash.window.lowest.balance}:${round2(okCash.window.lowest.balance - okCash.buffer)}:${okCash.status}`, "2033-12-30:26518:21518:ok");
+    eq("... the window ends with the period (the next pay, Dec 31, lands inside it) and counts that pay", `${toISODate(okCash.window.end)}:${okCash.window.nextPayday ? toISODate(okCash.window.nextPayday) : null}:${okCash.window.expectedPay}:${okCash.window.endBalance}`, "2033-12-31:2033-12-31:30000:56518");
+    const tightFlows = [{ day: dec(22), amount: -8000 }, { day: dec(30), amount: -4000 }, { day: dec(31), amount: 30000 }];
+    const negCash = aRules.cashChecks(cashPlan(30000, tightFlows), liveBuy(dec(18), 20000), "DOP", aRates).get(decKey)!;
+    eq("a payment whose date is fine (5,000 above the buffer on Dec 18) but whose period-end low goes negative: -2,000 on Dec 30", `${negCash.left}:${negCash.status}:${negCash.passes}:${negCash.shortfall}:${toISODate(negCash.shortDate)}`, "5000:short:false:2000:2033-12-30");
+    const decProjection = { ...liveProjection(periodForDate(dec(18))), account: { ...liveProjection(periodForDate(dec(18))).account, committed: 0 }, flexible: { ...liveProjection(periodForDate(dec(18))).flexible, committed: 0 } };
+    const negVerdict = aRules.evaluateAffordability({ installments: liveBuy(dec(18), 20000), currency: "DOP", projections: new Map([[decKey, decProjection]]), rates: aRates, cash: cashPlan(30000, tightFlows) });
+    const negSummary = aRules.summarizeAfford(negVerdict, { today: dec(16), rates: aRates, budget: { overallBudget: null, hasBudget: false, periodBudget: 0 }, spent: null, balance: 30000, cash: cashPlan(30000, tightFlows) });
+    eq("... so the verdict is 'Can't pay', dated where it fails and said to fail after the payment", `${negVerdict.outcome}:${negSummary.cannotPay?.when}:${negSummary.cannotPay ? toISODate(negSummary.cannotPay.date) : null}:${negSummary.cannotPay?.amount}`, "cannot_pay:after:2033-12-30:2000");
+    eq("... and the largest payment it can pay keeps the low at zero: 30,000 - 12,000 = 18,000", negSummary.largestPayable?.amount, 18000);
+    const dipCash = aRules.cashChecks(cashPlan(30000, [{ day: dec(22), amount: -7000 }, { day: dec(31), amount: 30000 }]), liveBuy(dec(18), 20000), "DOP", aRates).get(decKey)!;
+    const dipVerdict = aRules.evaluateAffordability({ installments: liveBuy(dec(18), 20000), currency: "DOP", projections: new Map([[decKey, decProjection]]), rates: aRates, cash: cashPlan(30000, [{ day: dec(22), amount: -7000 }, { day: dec(31), amount: 30000 }]) });
+    const dipSummary = aRules.summarizeAfford(dipVerdict, { today: dec(16), rates: aRates, budget: { overallBudget: null, hasBudget: false, periodBudget: 0 }, spent: null, balance: 30000 });
+    eq("dipping below the buffer but not below zero (3,000 on Dec 22, buffer 5,000) is the middle outcome, plan intact", `${dipCash.status}:${dipCash.belowBuffer}:${dipVerdict.outcome}:${dipVerdict.periods[0].overPlan}:${dipSummary.cashDip?.below}`, "dip:2000:over_plan:null:2000");
+    const jan = (day: number) => civilDate(2034, 1, day);
+    const monthly = aRules.cashChecks(cashPlan(40000, [{ day: jan(20), amount: -15000 }, { day: jan(31), amount: 30000 }], { [periodForDate(jan(5)).key]: 4000 }), liveBuy(jan(5), 10000), "DOP", aRates).get(periodForDate(jan(5)).key)!;
+    eq("an account paid once a month: the window runs past Jan 15 to its next pay on Jan 31 and sees the Jan 20 bill", `${toISODate(monthly.window.end)}:${monthly.window.payments}:${monthly.window.lowest.balance}:${monthly.status}`, "2034-01-31:15000:15000:ok");
+    const twoPay = aRules.cashChecks(cashPlan(30000, [{ day: dec(31), amount: 30000 }]), [{ index: 1, date: dec(18), amount: 9000, periodKey: decKey }, { index: 2, date: dec(28), amount: 9000, periodKey: decKey }], "DOP", aRates).get(decKey)!;
+    eq("every installment of a plan gets the same rules: the period keeps its tightest point (7,000 above the buffer, the low 12,000)", `${twoPay.window.lowest.balance}:${Math.min(twoPay.left, twoPay.window.lowest.balance - twoPay.buffer)}:${twoPay.status}`, "12000:7000:ok");
+    const firstWindow = aRules.cashChecks(cashPlan(30000, [{ day: dec(31), amount: 30000 }]), [{ index: 1, date: dec(18), amount: 9000, periodKey: decKey }, { index: 2, date: dec(28), amount: 9000, periodKey: "other" }], "DOP", aRates).get(decKey)!;
+    eq("... and an earlier payment's window counts the plan's later payment in it", `${firstWindow.window.later}:${firstWindow.window.lowest.balance}`, "9000:12000");
 
     const aToday = civilDate(2033, 3, 20);
     const aContext = {
@@ -20927,6 +21024,123 @@ async function main() {
       eq("... so it can be paid, while the plan says it is far over", `${laterCash.passes}:${later.verdict.outcome}`, "true:over_plan");
       const withoutCash = aRules.evaluateAffordability({ installments: over.verdict.installments, currency: "DOP", projections: new Map([[overPeriod.key, (await aData.projectPeriods([marB], accounts[0], accounts, aContext)).get(overPeriod.key)!]]), rates: aRates });
       eq("without a cash plan (the tracker, the outlook) the outcome is the plan's alone and cash is null", `${withoutCash.outcome}:${withoutCash.periods[0].cash}`, "over_plan:null");
+
+      console.log("-- fix 1 end to end: spending so far in Mar 16-31 --");
+      const outlookBefore = JSON.stringify(await aData.loadPeriodOutlook(aContext));
+      await prisma.transaction.create({ data: { date: civilDate(2033, 3, 18), amount: 5000, currency: "DOP", type: "EXPENSE", accountId: main.id, source: "MANUAL", note: "Verify A12 spent this period" } });
+      const afterSpend = await buy(main.id, 3000, civilDate(2033, 3, 25));
+      if (!afterSpend.ok) throw new Error("fix 1: refused");
+      const sp = afterSpend.verdict.periods[0];
+      eq("7,000 of room less 5,000 spent leaves 2,000: a 3,000 purchase goes over by 1,000 (it 'fit' before)", `${sp.flexible.spent}:${sp.flexible.availableBefore}:${afterSpend.verdict.outcome}:${sp.overPlan?.amount}`, "5000:2000:over_plan:1000");
+      eq("the account row, the summary's 'left' and 'largest payment that fits' agree", `${sp.account.headroomBefore}:${sp.account.headroomAfter}:${afterSpend.verdict.summary?.left.after}:${afterSpend.verdict.summary?.largestFit?.amount}`, "2000:-1000:-1000:2000");
+      eq("the Recurring outlook is unchanged by the fix (it never judges a purchase)", JSON.stringify(await aData.loadPeriodOutlook(aContext)), outlookBefore);
+      const recorded = await aData.confirmAffordPurchase({ name: "Verify A12 recorded plan", currency: "DOP", frequency: "MONTHLY", firstDate: civilDate(2033, 3, 25), accountId: main.id, totalAmount: 3000, installments: 1, acknowledged: true }, aContext);
+      if (!recorded.ok) throw new Error(`fix 1: confirm refused: ${recorded.reason}`);
+      const recheck = await aData.recheckAffordItem(recorded.recurringItemId, aContext);
+      eq("the Afford-tracking re-check (the Inbox item) agrees: same spending, same 1,000 over", recheck.ok ? `${recheck.verdict.periods[0].flexible.spent}:${recheck.verdict.periods[0].overPlan?.amount}:${recheck.verdict.viable}` : recheck.reason, "5000:1000:false");
+      await prisma.recurringItem.delete({ where: { id: recorded.recurringItemId } });
+
+      console.log("-- fixes 4 and 5: advice and the subscription review, against a stubbed API --");
+      const adviceMod = await import("../src/lib/data/ai-afford");
+      const subsMod = await import("../src/lib/data/ai-subscriptions");
+      const scheduling = await import("../src/lib/ai/advice-request");
+      const budgetMod = await import("../src/lib/llm/budget");
+      const insightsMod = await import("../src/lib/insights");
+      const { getDictionary: dictionaryFor } = await import("../src/lib/i18n");
+      const aiOn = budgetMod.readBudgetConfig({ ANTHROPIC_API_KEY: "verify-stub-key" });
+      const aiOff = budgetMod.readBudgetConfig({ AI_ENABLED: "false", ANTHROPIC_API_KEY: "verify-stub-key" });
+      const stubCalls: string[] = [];
+      let affordAnswer: (facts: { options: { id: string; perPayment: string }[] }) => unknown = (facts) => ({
+        recommendation: "current",
+        text: `Each payment is ${facts.options[0].perPayment}. Watch the days before your next pay.`,
+      });
+      const realFetchAi = globalThis.fetch;
+      const previousAiKey = process.env.ANTHROPIC_API_KEY;
+      process.env.ANTHROPIC_API_KEY = "verify-stub-key";
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (!url.startsWith("https://api.anthropic.com/v1/messages")) throw new Error(`verify: blocked request to ${url}`);
+        const body = JSON.parse(String(init?.body)) as { system: { text: string }[]; messages: { content: string }[] };
+        const system = body.system[0]?.text ?? "";
+        const facts = JSON.parse(body.messages[0].content);
+        const feature = system.startsWith("You review one person's recurring subscriptions") ? "subscription_audit" : system.startsWith("You add a short note") ? "afford_advice" : "other";
+        stubCalls.push(feature);
+        const answer =
+          feature === "afford_advice"
+            ? affordAnswer(facts)
+            : {
+                summary: "Two of these are video streaming services.",
+                overlaps: [{ itemIds: facts.items.map((item: { id: string }) => item.id).slice(0, 2), kind: "video streaming", why: "Both are video streaming services." }],
+                review: [{ itemId: facts.items[0].id, why: "It is worth checking whether you still use it." }],
+              };
+        return new Response(
+          JSON.stringify({ id: "msg_verify_ai", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: JSON.stringify(answer) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 900, output_tokens: 120 } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }) as typeof fetch;
+      try {
+        const purchase = { name: "Verify A12 advice", currency: "DOP" as const, frequency: "MONTHLY" as const, firstDate: civilDate(2033, 3, 25), accountId: main.id, totalAmount: 2500, installments: 1, acknowledged: false };
+        eq("fix 4: the request is made only with AI on and a current, valid verdict", [
+          scheduling.shouldAskAdvice({ aiEnabled: true, hasVerdict: true, stale: false, valid: true }),
+          scheduling.shouldAskAdvice({ aiEnabled: false, hasVerdict: true, stale: false, valid: true }),
+          scheduling.shouldAskAdvice({ aiEnabled: true, hasVerdict: false, stale: false, valid: true }),
+          scheduling.shouldAskAdvice({ aiEnabled: true, hasVerdict: true, stale: true, valid: true }),
+          scheduling.shouldAskAdvice({ aiEnabled: true, hasVerdict: true, stale: false, valid: false }),
+        ].join(","), "true,false,false,false,false");
+        // Fake timers: three quick checks make one call, for the latest.
+        const fakeTimers: (() => void)[] = [];
+        const asked: number[] = [];
+        const results: (string | null)[] = [];
+        const quick = scheduling.createAdviceScheduler<number, string>(async (n) => { asked.push(n); return `answer ${n}`; }, (r) => { results.push(r); }, 600, { set: (fn) => { fakeTimers.push(fn); return fakeTimers.length - 1; }, clear: (h) => { fakeTimers[h as number] = () => undefined; } });
+        quick.request(1); quick.request(2); quick.request(3);
+        fakeTimers.forEach((fn) => fn());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        eq("fix 4: debounced - three quick checks call once, for the latest", `${asked.join(",")}:${results.join(",")}`, "3:answer 3");
+        eq("fix 4: any failure shows nothing (AI off, no key, budget spent, rejected)", [scheduling.adviceView({ ok: false, reason: "disabled" }), scheduling.adviceView({ ok: false, reason: "numbers_rejected" }), scheduling.adviceView(null)].every((v) => v === null), true);
+
+        // The advice appears without a click: the scheduler the result
+        // mounts asks by itself once the verdict is in.
+        let shown: Awaited<ReturnType<typeof adviceMod.affordAdviceFor>> | null = null;
+        const auto = scheduling.createAdviceScheduler((input: typeof purchase) => adviceMod.affordAdviceFor(input, aContext, aiOn), (r) => { shown = r; }, 10);
+        const callsBefore = stubCalls.length;
+        auto.request(purchase);
+        for (let i = 0; i < 200 && shown === null; i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+        const first = shown as Awaited<ReturnType<typeof adviceMod.affordAdviceFor>> | null;
+        eq("fix 4: advice appears without a click - one API call, a 2-4 sentence note", `${stubCalls.length - callsBefore}:${first?.ok}:${first?.ok ? aff4Sentences(first.text) : 0}`, "1:true:2");
+        const again = await adviceMod.affordAdviceFor(purchase, aContext, aiOn);
+        eq("fix 4: checking the same purchase again is served from the cache - no second call", `${stubCalls.length - callsBefore}:${again.ok && again.cached}`, "1:true");
+        const off = await adviceMod.affordAdviceFor({ ...purchase, totalAmount: 2600 }, aContext, aiOff);
+        eq("fix 4: nothing is requested (or even evaluated) while AI is off", `${stubCalls.length - callsBefore}:${!off.ok && off.reason}`, "1:disabled");
+        affordAnswer = () => ({ recommendation: "current", text: "You will save DOP 12,345 a month. Go ahead." });
+        const rejected = await adviceMod.affordAdviceFor({ ...purchase, totalAmount: 2700 }, aContext, aiOn);
+        eq("fix 4: a rejected answer (an invented figure) shows nothing", `${!rejected.ok && rejected.reason}:${scheduling.adviceView(rejected)}`, "numbers_rejected:null");
+        const facts = await adviceMod.loadAffordAdviceFacts(purchase, aContext);
+        eq("fix 4: the facts carry the corrected figures - spending so far and the cash low before the next pay", `${facts?.options[0].spentSoFar}:${facts?.options[0].cash?.lowestDate !== undefined}`, "5000:true");
+
+        console.log("-- fix 5: the subscription review is automatic --");
+        const streamA = await prisma.recurringItem.create({ data: { name: "Verify A12 Stream One", amount: 600, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2033, 4, 2), anchorDay: 2 } });
+        const streamB = await prisma.recurringItem.create({ data: { name: "Verify A12 Stream Two", amount: 450, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2033, 4, 9), anchorDay: 9 } });
+        const subsBefore = stubCalls.length;
+        eq("fix 5: AI off - the card and the Inbox get nothing, and no request is made", `${(await subsMod.subscriptionReviewState("en", aiOff)).status}:${(await subsMod.getSubscriptionAudit(aContext as never, aiOff)).ok}:${stubCalls.length - subsBefore}`, "off:false:0");
+        eq("fix 5: a set with no review yet reads as missing on render, with no request", `${(await subsMod.subscriptionReviewState("en", aiOn)).status}:${stubCalls.length - subsBefore}`, "missing:0");
+        const reviewed = await subsMod.getSubscriptionAudit(aContext as never, aiOn);
+        eq("fix 5: the daily step (or the card's one request) asks once", `${reviewed.ok}:${stubCalls.length - subsBefore}`, "true:1");
+        const ready = await subsMod.subscriptionReviewState("en", aiOn);
+        eq("fix 5: no request on page render when a cached result exists", `${ready.status}:${stubCalls.length - subsBefore}`, "ready:1");
+        const again5 = await subsMod.getSubscriptionAudit(aContext as never, aiOn);
+        eq("fix 5: the next daily run reuses the review while the set is unchanged", `${again5.ok}:${stubCalls.length - subsBefore}`, "true:1");
+        const inboxItems = insightsMod.detectSubscriptionReview({ dictionary: dictionaryFor("en"), locale: "en", displayCurrency: "DOP", recurringPosting: null, recurringPostingFailure: null, affordRechecks: [], recurringSuggestions: [], goalRoadmaps: [], goalForecasts: [], subscriptionReview: ready.status === "ready" ? ready.review : null });
+        eq("fix 5: each finding is a dismissible Inbox item linking to the recurring item", inboxItems.map((i) => `${i.source}|${i.key.split(":")[0]}|${i.dismissible}|${i.actionHref.startsWith("/recurring#recurring-item-")}`).join(";"), "subscription_review|overlap|true|true;subscription_review|review|true|true");
+        await prisma.recurringItem.update({ where: { id: streamB.id }, data: { amount: 500 } });
+        eq("fix 5: an edited subscription changes the set - missing again on render", `${(await subsMod.subscriptionReviewState("en", aiOn)).status}:${stubCalls.length - subsBefore}`, "missing:1");
+        await subsMod.getSubscriptionAudit(aContext as never, aiOn);
+        eq("fix 5: ... and the set change makes one new request", stubCalls.length - subsBefore, 2);
+        void streamA;
+      } finally {
+        globalThis.fetch = realFetchAi;
+        if (previousAiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+        else process.env.ANTHROPIC_API_KEY = previousAiKey;
+      }
       void rent;
     } finally {
       await aWipe();
@@ -21013,8 +21227,10 @@ async function main() {
     eq("C1: a missing candidate key is rejected", adv.validateCheckinAdvice({ summary: "s", rows: [{ categoryId: "c1", choice: "average", why: "ok" }, { categoryId: "c1", choice: "suggested", why: "again" }] }, adviceFacts), "category");
     const option = (id: string, outcome: "fits" | "over_plan" | "cannot_pay") => ({ id, kind: "current" as const, change: {}, accountName: "A", firstDate: "2033-03-25", lastDate: "2033-05-25", installments: 3, perPayment: 3333.33, outcome, overPlan: null, periodsOverPlan: 0, cannotPay: null, goalMoneyTaken: 0, largestFit: null, largestPayable: null });
     const affordFacts = { language: "en" as const, purchase: "TV", total: 10000, currency: "DOP", displayCurrency: "DOP", options: [option("current", "cannot_pay"), option("later", "fits")], goals: [] };
-    eq("C2: steering to an option the account cannot pay, while another can be paid, is rejected", aff.validateAffordAdvice({ recommendation: "current", headline: "Buy it now", points: ["Go ahead."] }, affordFacts), "unpayable choice");
-    eq("C2: recommending the payable option passes", aff.validateAffordAdvice({ recommendation: "later", headline: "Start a pay period later", points: ["3 payments of DOP 3,333.33 from 2033-03-25."] }, affordFacts), null);
+    eq("C2: an alternative that is not clearly better (same outcome as entered) is rejected", aff.validateAffordAdvice({ recommendation: "later", text: "Start a pay period later. It changes nothing." }, { ...affordFacts, options: [option("current", "over_plan"), option("later", "over_plan")] }), "not clearly better");
+    eq("C2: recommending the option that can be paid when the purchase as entered cannot passes", aff.validateAffordAdvice({ recommendation: "later", text: "Start a pay period later. Each payment is DOP 3,333.33." }, affordFacts), null);
+    eq("C2: the note must be 2 to 4 sentences", `${aff.validateAffordAdvice({ recommendation: "current", text: "Fine." }, affordFacts)}:${aff.sentenceCount("One. Two? Three! Four. Five.")}`, "sentences:5");
+    eq("C2: a note inventing a figure is rejected", aff.validateAffordAdvice({ recommendation: "later", text: "Start later. You will save DOP 12,345." }, affordFacts)?.startsWith("numbers:"), true);
 
     console.log("-- C3: statement matching is deterministic --");
     const d = (day: number) => civilDate(2033, 3, day);

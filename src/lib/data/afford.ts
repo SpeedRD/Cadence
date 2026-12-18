@@ -1038,13 +1038,33 @@ async function loadCashPlan(
   return { accountId: chosen.id, currency: chosen.currency, balance: round2(balance), flows, bufferByPeriod };
 }
 
-/** Every period from today's through the one holding `last`, in order. */
-function periodsThrough(today: Date, last: Date): PeriodInfo[] {
+/**
+ * Today's pay period's budget spending so far (K6, loadBudgetSpent) when the
+ * plan has a payment in it: evaluateAffordability takes it off that period's
+ * plan checks, as "Left to spend this period" does. Undefined when no
+ * payment lands in today's period (periods ahead have spent nothing yet).
+ */
+async function loadSpentSoFar(
+  periodKeys: Iterable<string>,
+  context: AffordContext,
+): Promise<{ periodKey: string; total: number } | undefined> {
+  const current = periodForDate(context.today);
+  if (![...periodKeys].includes(current.key)) return undefined;
+  const spent = await loadBudgetSpent([current], context);
+  return { periodKey: current.key, total: round2(spent.get(current.key)?.total ?? 0) };
+}
+
+/** How many periods past the last payment's the cash plan reaches, to find the account's next payday (a monthly pay lands two periods on). */
+const CASH_LOOKAHEAD = 2;
+
+/** Every period from today's through the one holding `last`, then `extra` more, in order. */
+function periodsThrough(today: Date, last: Date, extra = 0): PeriodInfo[] {
   const span: PeriodInfo[] = [];
   const end = periodForDate(last).start.getTime();
   for (let cursor = periodForDate(today); cursor.start.getTime() <= end && span.length < 1000; cursor = periodInfo(nextPeriod(cursor))) {
     span.push(cursor);
   }
+  for (let i = 0; i < extra && span.length > 0; i += 1) span.push(periodInfo(nextPeriod(span[span.length - 1])));
   return span;
 }
 
@@ -1090,9 +1110,12 @@ export async function evaluateAffordRequest(
     .map((key) => parsePeriodKey(key))
     .filter((ref): ref is PeriodRef => ref !== null);
   // The cash check walks every period up to the last payment, not only the
-  // ones holding one: pay and charges in between move the balance too.
+  // ones holding one: pay and charges in between move the balance too. It
+  // also follows each payment to the end of its period and on to the
+  // account's next pay (CashWindow): CASH_LOOKAHEAD more periods reach the
+  // next payday of an account paid only once a month.
   const lastDate = upcoming.reduce<Date | null>((last, installment) => (!last || installment.date > last ? installment.date : last), null);
-  const span = lastDate ? periodsThrough(context.today, lastDate) : [];
+  const span = lastDate ? periodsThrough(context.today, lastDate, CASH_LOOKAHEAD) : [];
   const spanKeys = new Set(span.map((period) => period.key));
   const projections = await projectPeriods(
     [...span, ...refs.filter((ref) => !spanKeys.has(periodInfo(ref).key))],
@@ -1102,7 +1125,10 @@ export async function evaluateAffordRequest(
   );
   const balances = await getAccountBalances(context, { status: "ACTIVE" });
   const balance = balances.find((account) => account.id === chosen.id)?.balance ?? 0;
-  const cash = await loadCashPlan(chosen, span, projections, balance, context);
+  const [cash, spent] = await Promise.all([
+    loadCashPlan(chosen, span, projections, balance, context),
+    loadSpentSoFar(refs.map((ref) => periodInfo(ref).key), context),
+  ]);
   const verdict = evaluateAffordability({
     installments: upcoming,
     paidInstallments: paid,
@@ -1110,6 +1136,7 @@ export async function evaluateAffordRequest(
     projections,
     rates: context.rates,
     cash,
+    spent,
   });
   verdict.summary = await loadAffordSummary(verdict, chosen, context, cash, balance);
   return {
@@ -1268,14 +1295,16 @@ async function recheckLoadedItem(
   const refs = [...new Set(installments.map((installment) => installment.periodKey))]
     .map((key) => parsePeriodKey(key))
     .filter((ref): ref is PeriodRef => ref !== null);
-  const projections = await projectPeriods(refs, chosen, accounts, context, {
-    excludeItemId: item.id,
-  });
+  const [projections, spent] = await Promise.all([
+    projectPeriods(refs, chosen, accounts, context, { excludeItemId: item.id }),
+    loadSpentSoFar(refs.map((ref) => periodInfo(ref).key), context),
+  ]);
   return evaluateAffordability({
     installments,
     currency,
     projections,
     rates: context.rates,
+    spent,
   });
 }
 

@@ -1,22 +1,21 @@
 "use client";
 
 /**
- * Part E (added on my own) on the Recurring page: the next pay periods'
- * pressure points above the outlook (asked once when the page renders,
- * cached server-side by the outlook's figures), and the subscription review
- * on its button. Both read only; nothing shows when AI is off or nothing
+ * Part E on the Recurring page: the next pay periods' pressure points above
+ * the outlook (asked once when the page renders, cached server-side by the
+ * outlook's figures), and the subscription review (automatic, fix 5). Both read only; nothing shows when AI is off or nothing
  * came back.
  */
-import { LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AiLabel } from "@/components/ai/ai-suggestion";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { adviceView, createAdviceScheduler } from "@/lib/ai/advice-request";
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { recurringItemAnchor } from "@/lib/recurring-anchor";
 import { outlookForecastAction, subscriptionAuditAction } from "@/server/actions/ai";
 
-import type { SubscriptionAuditOutcome } from "@/lib/data/ai-subscriptions";
+import type { SubscriptionAuditOutcome, SubscriptionReviewState } from "@/lib/data/ai-subscriptions";
 
 export function OutlookForecastNote({ locale }: { locale: Locale }) {
   const t = getDictionary(locale).ai;
@@ -48,43 +47,71 @@ export function OutlookForecastNote({ locale }: { locale: Locale }) {
   );
 }
 
-export function SubscriptionReviewCard({ locale }: { locale: Locale }) {
+/**
+ * The subscription review (fix 5), with no button: the review cached for
+ * today's set of subscriptions shows at once. When the set changed since
+ * (a new or edited subscription) the card says it is reviewing and asks
+ * once, debounced; any failure (budget spent, a rejected answer) shows
+ * nothing. The page renders no card at all while AI is off.
+ */
+export function SubscriptionReviewCard({ initial, locale }: { initial: SubscriptionReviewState; locale: Locale }) {
   const t = getDictionary(locale).ai;
-  const [pending, start] = useTransition();
-  const [result, setResult] = useState<SubscriptionAuditOutcome | null>(null);
-  const ask = () =>
-    start(async () => {
-      setResult(await subscriptionAuditAction().catch(() => ({ ok: false as const, reason: "error" as const })));
-    });
-  const failure = result && !result.ok ? result.reason : null;
+  const [state, setState] = useState<SubscriptionReviewState | { status: "failed" }>(initial);
+  useEffect(() => {
+    if (initial.status !== "missing") return;
+    const asker = createAdviceScheduler<null, SubscriptionAuditOutcome>(
+      () => subscriptionAuditAction(),
+      (result) => {
+        const review = adviceView(result);
+        setState(review ? { status: "ready", review } : { status: "failed" });
+      },
+    );
+    asker.request(null);
+    return () => asker.cancel();
+  }, [initial.status]);
+
+  if (state.status === "off" || state.status === "too_few" || state.status === "failed") return null;
+  const review = state.status === "ready" ? state.review : null;
   return (
-    <Card data-ai-subscriptions>
+    <Card data-ai-subscriptions={state.status}>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           {t.subscriptionsTitle}
-          {result?.ok ? <AiLabel locale={locale} /> : null}
+          {review ? <AiLabel locale={locale} /> : null}
         </CardTitle>
         <CardDescription>{t.subscriptionsDescription}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {result?.ok ? (
+        {review ? (
           <>
-            <p className="text-sm">{result.summary}</p>
-            {result.overlaps.length === 0 && result.review.length === 0 ? <p className="text-sm text-muted-foreground">{t.subscriptionsNothing}</p> : null}
-            {result.overlaps.map((group, index) => (
+            <p className="text-sm">{review.summary}</p>
+            {review.overlaps.length === 0 && review.review.length === 0 ? <p className="text-sm text-muted-foreground">{t.subscriptionsNothing}</p> : null}
+            {review.overlaps.map((group, index) => (
               <div key={index} className="space-y-0.5 text-sm">
                 <p className="font-medium">{t.subscriptionsOverlap(group.kind)}</p>
-                <p className="text-muted-foreground">{group.items.map((item) => item.name).join(", ")}</p>
+                <p className="text-muted-foreground">
+                  {group.items.map((item, itemIndex) => (
+                    <span key={item.id}>
+                      {itemIndex > 0 ? ", " : null}
+                      <a href={`#${recurringItemAnchor(item.id)}`} className="underline decoration-dotted underline-offset-4 hover:text-foreground">
+                        {item.name}
+                      </a>
+                    </span>
+                  ))}
+                </p>
                 <p className="text-hint text-muted-foreground">{group.why}</p>
               </div>
             ))}
-            {result.review.length > 0 ? (
+            {review.review.length > 0 ? (
               <div className="space-y-1 text-sm">
                 <p className="font-medium">{t.subscriptionsReview}</p>
                 <ul className="space-y-1">
-                  {result.review.map((item) => (
+                  {review.review.map((item) => (
                     <li key={item.id}>
-                      {item.name} <span className="text-hint text-muted-foreground">· {item.why}</span>
+                      <a href={`#${recurringItemAnchor(item.id)}`} className="underline decoration-dotted underline-offset-4">
+                        {item.name}
+                      </a>{" "}
+                      <span className="text-hint text-muted-foreground">· {item.why}</span>
                     </li>
                   ))}
                 </ul>
@@ -92,21 +119,9 @@ export function SubscriptionReviewCard({ locale }: { locale: Locale }) {
             ) : null}
           </>
         ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={pending} onClick={ask}>
-              {pending ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
-              {pending ? t.gettingAdvice : t.subscriptionsButton}
-            </Button>
-            {failure ? (
-              <p className="text-hint text-muted-foreground">
-                {failure === "too_few"
-                  ? t.subscriptionsTooFew
-                  : failure === "disabled" || failure === "no_key" || failure === "budget_month" || failure === "budget_day"
-                    ? t.unavailable[failure]
-                    : t.unavailable.failed}
-              </p>
-            ) : null}
-          </div>
+          <p className="text-sm text-muted-foreground" aria-busy="true">
+            {t.subscriptionsPending}
+          </p>
         )}
       </CardContent>
     </Card>

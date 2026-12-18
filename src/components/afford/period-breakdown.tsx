@@ -88,6 +88,10 @@ export function PeriodBreakdownView({
         return t.breakdownExpectedPay;
       case "earlier":
         return t.breakdownEarlier;
+      case "spent":
+        return t.breakdownSpent;
+      case "goalOutside":
+        return t.breakdownGoalOutside;
     }
   };
 
@@ -155,7 +159,7 @@ export function PeriodBreakdownView({
             <SumRow
               key={line.key}
               label={label(line)}
-              hint={line.key === "income" ? incomeHint : undefined}
+              hint={line.key === "income" ? incomeHint : line.key === "spent" ? t.breakdownSpentHint : undefined}
               figure={signed(line, check.currency)}
             />
           ),
@@ -195,17 +199,61 @@ export function PeriodBreakdownView({
   );
 }
 
+/** A toggled list of the flows behind one cash line. */
+function FlowList({ id, flows, currency, locale }: { id: string; flows: CashBreakdown["flows"]; currency: string; locale: Locale }) {
+  return (
+    <ul id={id} className="mt-1.5 space-y-1 border-l-2 border-border/70 pl-3">
+      {flows.map((flow, index) => (
+        <li key={`${flow.name}-${flow.date.toISOString()}-${index}`} className="flex items-baseline justify-between gap-3 text-hint text-muted-foreground">
+          <span className="min-w-0">
+            <span className="text-foreground">{flow.name}</span> · {formatDate(flow.date, locale)}
+          </span>
+          <span className="figure shrink-0">{formatMoney(Math.abs(flow.amount), currency)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The underlined button that opens a cash line's list. */
+function ListToggle({ label, open, controls, onToggle, t }: { label: string; open: boolean; controls: string; onToggle: () => void; t: ReturnType<typeof getDictionary>["afford"] }) {
+  return (
+    <button
+      type="button"
+      className="-my-1 inline-flex items-center gap-1 rounded-sm py-1 text-left underline decoration-dotted underline-offset-4 hover:text-foreground max-sm:min-h-11"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+    >
+      {label}
+      <ChevronDown aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-180")} />
+      <span className="sr-only">{open ? t.breakdownScheduledHide : t.breakdownScheduledShow}</span>
+    </button>
+  );
+}
+
 /**
- * Whether the paying account can pay on the date (A1): its balance today,
- * the pay expected by then, the payments due by then, this purchase's
- * earlier payments, this one and the buffer - the cash check's own lines
- * (cashBreakdown), in the account's currency.
+ * Whether the paying account can pay (A1, fix 3): on the date - its balance
+ * today, the pay expected by then, the payments due by then, this
+ * purchase's earlier payments, this one and the buffer (cashBreakdown's
+ * lines) - and after it, to the end of the pay period and the account's next
+ * pay: the payments due after the date, the pay expected, the purchase's
+ * later payments and the lowest balance the account reaches. In the
+ * account's currency.
  */
 function CashSum({ cash, locale }: { cash: CashBreakdown; locale: Locale }) {
   const t = getDictionary(locale).afford;
   const [listOpen, setListOpen] = useState(false);
+  const [afterOpen, setAfterOpen] = useState(false);
   const listId = useId();
+  const afterId = useId();
   const payments = cash.flows.filter((flow) => flow.kind === "payment");
+  const window = cash.window;
+  const afterPayments = window.flows.filter((flow) => flow.kind === "payment");
+  const dateLabel = formatDate(cash.date, locale);
+  const lowestDate = formatDate(window.lowest.date, locale);
+  const aboveBuffer = window.lowest.balance - cash.buffer;
+  const tone = cash.status === "ok" ? "text-[var(--good)]" : cash.status === "dip" ? "text-[var(--warning)]" : "text-[var(--critical)]";
   const label = (line: BreakdownLine): string => {
     switch (line.key) {
       case "balance":
@@ -224,41 +272,26 @@ function CashSum({ cash, locale }: { cash: CashBreakdown; locale: Locale }) {
         return "";
     }
   };
+  const result =
+    cash.status === "ok"
+      ? t.cashOk(formatMoney(aboveBuffer, cash.currency), lowestDate)
+      : cash.status === "dip"
+        ? t.cashDip(formatMoney(cash.belowBuffer, cash.currency), lowestDate)
+        : cash.left < 0
+          ? t.breakdownCashShort(formatMoney(cash.shortfall, cash.currency))
+          : t.cashShortAfter(formatMoney(cash.shortfall, cash.currency), formatDate(cash.shortDate, locale));
   return (
-    <div className="space-y-2 border-t border-border/70 pt-3" data-cash-check data-passes={cash.passes}>
-      <p className="text-badge text-muted-foreground">{t.breakdownCash(cash.accountName, formatDate(cash.date, locale))}</p>
+    <div className="space-y-2 border-t border-border/70 pt-3" data-cash-check data-passes={cash.passes} data-cash-status={cash.status}>
+      <p className="text-badge text-muted-foreground">{t.breakdownCash(cash.accountName, dateLabel)}</p>
       <dl className="space-y-1.5">
         {cash.lines.map((line) =>
           line.key === "scheduled" && payments.length > 0 ? (
             <SumRow
               key={line.key}
-              label={
-                <button
-                  type="button"
-                  className="-my-1 inline-flex items-center gap-1 rounded-sm py-1 text-left underline decoration-dotted underline-offset-4 hover:text-foreground max-sm:min-h-11"
-                  aria-expanded={listOpen}
-                  aria-controls={listId}
-                  onClick={() => setListOpen((open) => !open)}
-                >
-                  {label(line)}
-                  <ChevronDown aria-hidden className={cn("size-3.5 shrink-0 transition-transform", listOpen && "rotate-180")} />
-                  <span className="sr-only">{listOpen ? t.breakdownScheduledHide : t.breakdownScheduledShow}</span>
-                </button>
-              }
+              label={<ListToggle label={label(line)} open={listOpen} controls={listId} onToggle={() => setListOpen((open) => !open)} t={t} />}
               figure={signed(line, cash.currency)}
             >
-              {listOpen ? (
-                <ul id={listId} className="mt-1.5 space-y-1 border-l-2 border-border/70 pl-3">
-                  {payments.map((flow, index) => (
-                    <li key={`${flow.name}-${index}`} className="flex items-baseline justify-between gap-3 text-hint text-muted-foreground">
-                      <span className="min-w-0">
-                        <span className="text-foreground">{flow.name}</span> · {formatDate(flow.date, locale)}
-                      </span>
-                      <span className="figure shrink-0">{formatMoney(-flow.amount, cash.currency)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              {listOpen ? <FlowList id={listId} flows={payments} currency={cash.currency} locale={locale} /> : null}
             </SumRow>
           ) : (
             <SumRow key={line.key} label={label(line)} figure={signed(line, cash.currency)} />
@@ -266,21 +299,51 @@ function CashSum({ cash, locale }: { cash: CashBreakdown; locale: Locale }) {
         )}
         <div className="border-t border-border/70 pt-2">
           <div className="flex items-start justify-between gap-3">
-            <dt className="min-w-0 text-sm font-medium">{t.breakdownCashLeft}</dt>
-            <dd className={cn("figure shrink-0 text-right text-sm", cash.passes ? "text-[var(--good)]" : "text-[var(--critical)]")}>
+            <dt className="min-w-0 text-sm font-medium">{t.breakdownCashLeftOnDate(dateLabel)}</dt>
+            <dd className={cn("figure shrink-0 text-right text-sm", cash.left >= 0 ? "text-[var(--good)]" : "text-[var(--critical)]")}>
               {formatMoney(cash.left, cash.currency)}
             </dd>
           </div>
-          <p
-            className={cn("mt-1 text-right text-sm font-medium", cash.passes ? "text-[var(--good)]" : "text-[var(--critical)]")}
-            data-cash-result
-          >
-            {cash.passes
-              ? t.breakdownCashFits(formatMoney(cash.left, cash.currency))
-              : t.breakdownCashShort(formatMoney(cash.shortfall, cash.currency))}
-          </p>
         </div>
       </dl>
+
+      <div className="space-y-1.5 pt-1" data-cash-window>
+        <p className="text-badge text-muted-foreground">
+          {window.nextPayday && window.nextPayday.getTime() >= window.end.getTime()
+            ? t.cashWindowUntilPay(formatDate(window.nextPayday, locale))
+            : t.cashWindowUntilEnd(formatDate(window.end, locale))}
+        </p>
+        <dl className="space-y-1.5">
+          {afterPayments.length > 0 ? (
+            <SumRow
+              label={<ListToggle label={t.cashWindowPayments(dateLabel, afterPayments.length)} open={afterOpen} controls={afterId} onToggle={() => setAfterOpen((open) => !open)} t={t} />}
+              figure={`− ${formatMoney(window.payments, cash.currency)}`}
+            >
+              {afterOpen ? <FlowList id={afterId} flows={afterPayments} currency={cash.currency} locale={locale} /> : null}
+            </SumRow>
+          ) : (
+            <p className="text-hint text-muted-foreground">{t.cashWindowNoPayments(dateLabel)}</p>
+          )}
+          {window.expectedPay > 0 ? (
+            <SumRow
+              label={t.cashWindowPay}
+              hint={window.flows.filter((flow) => flow.kind === "income").map((flow) => formatDate(flow.date, locale)).join(", ")}
+              figure={`+ ${formatMoney(window.expectedPay, cash.currency)}`}
+            />
+          ) : null}
+          {window.later > 0 ? <SumRow label={t.cashWindowLater} figure={`− ${formatMoney(window.later, cash.currency)}`} /> : null}
+          <SumRow label={t.cashWindowLowest} hint={t.cashWindowLowestOn(lowestDate)} figure={formatMoney(window.lowest.balance, cash.currency)} />
+          <div className="border-t border-border/70 pt-2">
+            <div className="flex items-start justify-between gap-3">
+              <dt className="min-w-0 text-sm font-medium">{t.cashWindowAboveBuffer}</dt>
+              <dd className={cn("figure shrink-0 text-right text-sm", tone)}>{formatMoney(aboveBuffer, cash.currency)}</dd>
+            </div>
+            <p className={cn("mt-1 text-right text-sm font-medium", tone)} data-cash-result>
+              {result}
+            </p>
+          </div>
+        </dl>
+      </div>
     </div>
   );
 }

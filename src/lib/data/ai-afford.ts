@@ -1,9 +1,11 @@
 /**
  * C2's loader: evaluates the purchase as entered and a few alternatives with
- * Afford's own checks (evaluateAffordRequest - A1's three outcomes on A2's
- * income), turns each verdict into facts, and asks the reasoning model which
- * to recommend. Reads only: nothing is recorded, and "Use this" only fills
- * the form.
+ * Afford's own checks (evaluateAffordRequest - the three outcomes with
+ * today's spending, the cash check to the next pay and the income learned
+ * from paychecks), turns each verdict into facts, and asks the reasoning
+ * model for its note. The answer is cached by the purchase's inputs and the
+ * facts' hash, so checking the same purchase again never pays twice. Reads
+ * only: nothing is recorded, and "Use this" only fills the form.
  */
 import {
   AFFORD_ADVICE_SYSTEM,
@@ -16,7 +18,9 @@ import {
 import { MAX_INSTALLMENTS, type AffordVerdict } from "@/lib/afford";
 import { toISODate } from "@/lib/date";
 import { formatPeriodShort } from "@/lib/date-format";
+import { aiAvailable, readBudgetConfig, type AiBudgetConfig } from "@/lib/llm/budget";
 import { runStructured, type AiFailReason } from "@/lib/llm/client";
+import { inputHash } from "@/lib/llm/guardrails";
 import { round2 } from "@/lib/money";
 import { nextPeriod, periodForDate, periodInfo } from "@/lib/period";
 import { prisma } from "@/lib/prisma";
@@ -42,6 +46,28 @@ function optionFacts(id: string, kind: AffordOptionFacts["kind"], change: Afford
     goalMoneyTaken: round2(verdict.periods.reduce((sum, period) => sum + (period.overPlan?.sources.goals ?? 0), 0)),
     largestFit: summary?.largestFit ? summary.largestFit.amount : null,
     largestPayable: summary?.largestPayable ? summary.largestPayable.amount : null,
+    spentSoFar: verdict.periods.find((period) => period.flexible.spent !== null)?.flexible.spent ?? null,
+    cash: tightestCash(verdict),
+  };
+}
+
+/** The period whose cash check leaves least above the buffer at its lowest point, as advice facts; null without a cash check. */
+function tightestCash(verdict: AffordVerdict): AffordOptionFacts["cash"] {
+  let tightest: AffordVerdict["periods"][number] | null = null;
+  for (const period of verdict.periods) {
+    if (!period.cash) continue;
+    const margin = period.cash.window.lowest.balance - period.cash.buffer;
+    if (!tightest?.cash || margin < tightest.cash.window.lowest.balance - tightest.cash.buffer) tightest = period;
+  }
+  const cash = tightest?.cash;
+  if (!tightest || !cash) return null;
+  return {
+    lowest: cash.window.lowest.balance,
+    lowestDate: toISODate(cash.window.lowest.date),
+    aboveBuffer: round2(cash.window.lowest.balance - cash.buffer),
+    endBalance: cash.window.endBalance,
+    endDate: toISODate(cash.window.end),
+    currency: tightest.account.currency,
   };
 }
 
@@ -85,22 +111,43 @@ export async function loadAffordAdviceFacts(input: AffordInput, context: AffordC
 }
 
 export type AffordAdviceOutcome =
-  | { ok: true; headline: string; points: string[]; recommended: AffordOptionFacts }
+  | { ok: true; text: string; recommended: AffordOptionFacts; cached: boolean }
   | { ok: false; reason: AiFailReason | "not_evaluable" };
 
-export async function getAffordAdvice(facts: AffordAdviceFacts): Promise<AffordAdviceOutcome> {
+/** What the answer is cached under: the purchase as entered and the hash of the facts it was given. */
+export function affordAdviceCacheKey(input: AffordInput, facts: AffordAdviceFacts) {
+  const { acknowledged, ...purchase } = input as AffordInput & { acknowledged?: boolean };
+  void acknowledged;
+  return { purchase, facts: inputHash(facts) };
+}
+
+export async function getAffordAdvice(input: AffordInput, facts: AffordAdviceFacts, config?: AiBudgetConfig): Promise<AffordAdviceOutcome> {
   const result = await runStructured({
     feature: "afford_advice",
     tier: "reasoning",
     system: AFFORD_ADVICE_SYSTEM,
     content: affordAdviceContent(facts),
     schema: AffordAdviceSchema,
-    maxTokens: 1200,
+    maxTokens: 900,
     effort: "low",
     validate: (answer) => validateAffordAdvice(answer, facts),
-    cache: { key: facts, ttlHours: 24 },
+    cache: { key: affordAdviceCacheKey(input, facts), ttlHours: 24 },
+    config,
   });
   if (!result.ok) return { ok: false, reason: result.reason };
   const recommended = facts.options.find((option) => option.id === result.data.recommendation)!;
-  return { ok: true, headline: result.data.headline, points: result.data.points, recommended };
+  return { ok: true, text: result.data.text.trim(), recommended, cached: result.cached };
+}
+
+/**
+ * The note under a verdict, end to end: nothing at all is loaded or asked
+ * while AI is off or the key is missing; otherwise the facts are evaluated
+ * and the model asked (or its cached answer reused). The server action and
+ * the harness both call this.
+ */
+export async function affordAdviceFor(input: AffordInput, context: AffordContext, config: AiBudgetConfig = readBudgetConfig()): Promise<AffordAdviceOutcome> {
+  if (!aiAvailable(config)) return { ok: false, reason: config.enabled ? "no_key" : "disabled" };
+  const facts = await loadAffordAdviceFacts(input, context);
+  if (!facts) return { ok: false, reason: "not_evaluable" };
+  return getAffordAdvice(input, facts, config);
 }

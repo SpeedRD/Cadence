@@ -155,10 +155,17 @@ function AffordSummaryCard({
 
   let headline: string;
   if (!viable && summary.outcome === "cannot_pay" && summary.cannotPay) {
-    headline = t.cannotPaySummary(
+    headline = (summary.cannotPay.when === "after" ? t.cannotPayAfterSummary : t.cannotPaySummary)(
       summary.account.name,
       formatDate(summary.cannotPay.date, locale),
       formatMoney(summary.cannotPay.amount, summary.cannotPay.currency),
+    );
+  } else if (!viable && !summary.overPlan && summary.cashDip) {
+    headline = t.cashDipSummary(
+      summary.account.name,
+      formatDate(summary.cashDip.date, locale),
+      formatMoney(summary.cashDip.balance, summary.cashDip.currency),
+      formatMoney(summary.cashDip.below, summary.cashDip.currency),
     );
   } else if (!viable && summary.overPlan) {
     headline = t.overPlanSummary(formatPeriodShort(summary.overPlan.period, locale), formatMoney(summary.overPlan.amount, summary.overPlan.currency));
@@ -343,7 +350,11 @@ function RecordCard({
         onCheckedChange={(checked) => onAcknowledgedChange(checked === true)}
       />
       <Label htmlFor={checkboxId} className="block text-sm leading-snug font-normal">
-        {verdict.outcome === "over_plan" ? t.acknowledgeOverPlanLabel : t.acknowledgeLabel}
+        {verdict.outcome === "over_plan"
+          ? verdict.summary && !verdict.summary.overPlan && verdict.summary.cashDip
+            ? t.acknowledgeDipLabel
+            : t.acknowledgeOverPlanLabel
+          : t.acknowledgeLabel}
       </Label>
     </div>
   );
@@ -433,7 +444,13 @@ function VerdictExplanation({ verdict, locale }: { verdict: AffordVerdict; local
   const lines: string[] = [];
   if (verdict.outcome === "cannot_pay" && summary?.cannotPay) {
     const short = summary.cannotPay;
-    lines.push(t.cannotPaySummary(verdict.periods[0].account.name, formatDate(short.date, locale), formatMoney(short.amount, short.currency)));
+    lines.push(
+      (short.when === "after" ? t.cannotPayAfterSummary : t.cannotPaySummary)(verdict.periods[0].account.name, formatDate(short.date, locale), formatMoney(short.amount, short.currency)),
+    );
+  }
+  const dip = summary?.cashDip ?? null;
+  if (dip && verdict.outcome === "over_plan" && !summary?.overPlan) {
+    lines.push(t.cashDipSummary(verdict.periods[0].account.name, formatDate(dip.date, locale), formatMoney(dip.balance, dip.currency), formatMoney(dip.below, dip.currency)));
   }
   const over = summary?.overPlan ?? null;
   if (over) {
@@ -448,6 +465,7 @@ function VerdictExplanation({ verdict, locale }: { verdict: AffordVerdict; local
       if (sources) lines.push(sources);
     }
     if (over.carryover > 0) lines.push(t.overPlanCarryover(formatMoney(over.carryover, over.currency)));
+    if (dip && verdict.outcome === "over_plan") lines.push(t.cashDipAlso(verdict.periods[0].account.name, formatDate(dip.date, locale), formatMoney(dip.below, dip.currency)));
   }
   if (summary && (summary.largestFit || summary.largestPayable)) {
     const amount = (value: { amount: number; currency: string } | null) =>
@@ -510,8 +528,8 @@ function IncomeUsedCard({ verdict, locale }: { verdict: AffordVerdict; locale: L
                 <div key={source.accountId} data-income-source={source.accountId}>
                   <p className="text-sm font-medium">{t.incomeUsedFor(half, source.name, formatMoney(projection.amount, source.currency))}</p>
                   <ul className="mt-1 space-y-1 border-l-2 border-border/70 pl-3">
-                    {projection.periods.map((read) => (
-                      <li key={read.key} className="text-hint text-muted-foreground">
+                    {projection.periods.map((read, readIndex) => (
+                      <li key={read.key} className="text-hint text-muted-foreground" data-income-period={read.offPattern ?? undefined}>
                         <span className="text-foreground">{t.incomeUsedPeriod(periodName(read.key), read.weight)}</span>
                         {": "}
                         {read.lines.length === 0
@@ -522,7 +540,13 @@ function IncomeUsedCard({ verdict, locale }: { verdict: AffordVerdict; locale: L
                                   `${formatMoney(line.amount, source.currency)} · ${formatDate(line.date, locale)}${line.kind === "checkin" ? ` (${t.incomeUsedCheckin})` : ""}${line.movedFrom ? ` (${t.incomeUsedMoved(periodName(line.movedFrom))})` : ""}`,
                               )
                               .join("; ")}
-                        {read.irregular ? ` - ${t.incomeUsedIrregular(formatMoney(read.counted, source.currency))}` : null}
+                        {read.irregular
+                          ? ` - ${
+                              readIndex === projection.periods.length - 1 && readIndex > 0
+                                ? t.incomeUsedOutlier(formatMoney(read.counted, source.currency), read.offPattern === "below")
+                                : t.incomeUsedIrregular(formatMoney(read.counted, source.currency))
+                            }`
+                          : null}
                       </li>
                     ))}
                   </ul>
@@ -555,7 +579,7 @@ export function AffordResults({
   verdict: AffordVerdict;
   recorded: AffordRecordedPlan;
   accountName: string;
-  /** C2: the purchase as entered and what "Use this" does with an option; absent hides the advice. */
+  /** C2: the purchase as entered and what "Use this" does with an option; absent (or AI off) shows no advice at all. */
   advice?: { payload: unknown; onUse: (change: { firstDate?: string; installments?: number; accountId?: string }) => void; aiEnabled: boolean };
   /** The inputs changed since this verdict was computed - shown, but nothing can be recorded from it. */
   stale: boolean;
@@ -688,12 +712,22 @@ export function AffordResults({
                     : "text-[var(--critical)]",
               )}
             >
-              {verdict.outcome === "fits" ? t.verdictFits : verdict.outcome === "over_plan" ? t.verdictOverPlan : t.verdictCannotPay}
+              {verdict.outcome === "fits"
+                ? t.verdictFits
+                : verdict.outcome === "over_plan"
+                  ? verdict.summary && !verdict.summary.overPlan && verdict.summary.cashDip
+                    ? t.verdictDipsBuffer
+                    : t.verdictOverPlan
+                  : t.verdictCannotPay}
             </span>
           </AlertTitle>
           <AlertDescription>
             <VerdictExplanation verdict={verdict} locale={locale} />
             {stale ? <p className="text-[var(--warning)]">{t.resultsStale}</p> : null}
+            {/* C2's note, asked by itself once the verdict is in (fix 4). */}
+            {advice?.aiEnabled && !stale ? (
+              <AffordAdvice payload={advice.payload} verdictToken={verdict} onUse={advice.onUse} locale={locale} />
+            ) : null}
           </AlertDescription>
         </Alert>
 
@@ -715,7 +749,6 @@ export function AffordResults({
           </CardContent>
         </Card>
 
-        {advice?.aiEnabled && !stale ? <AffordAdvice key={JSON.stringify(advice.payload)} payload={advice.payload} onUse={advice.onUse} locale={locale} /> : null}
 
         <RecordCard {...recordProps} variant="phone" className="mt-5 sm:hidden" />
       </div>
@@ -912,11 +945,22 @@ export function AffordResults({
                 if (period.cash && !period.cash.passes) {
                   lines.push({
                     key: `${period.key}-cash`,
-                    text: t.shortfallCash(
+                    text: (period.cash.left < 0 ? t.shortfallCash : t.shortfallCashAfter)(
                       formatPeriodShort(period.period, locale),
                       period.account.name,
-                      formatDate(period.cash.date, locale),
+                      formatDate(period.cash.shortDate, locale),
                       formatMoney(period.cash.shortfall, period.account.currency),
+                    ),
+                  });
+                }
+                if (period.cash && period.cash.status === "dip") {
+                  lines.push({
+                    key: `${period.key}-dip`,
+                    text: t.shortfallDip(
+                      formatPeriodShort(period.period, locale),
+                      period.account.name,
+                      formatDate(period.cash.window.lowest.date, locale),
+                      formatMoney(period.cash.belowBuffer, period.account.currency),
                     ),
                   });
                 }

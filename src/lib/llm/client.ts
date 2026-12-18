@@ -78,7 +78,9 @@ export interface StructuredRequest<T> {
 
 let client: Anthropic | null = null;
 function anthropic(): Anthropic {
-  if (!client) client = new Anthropic({ maxRetries: 1 });
+  // fetch is looked up at each call, not captured once: the harness replaces
+  // globalThis.fetch with its stub after the client may already exist.
+  if (!client) client = new Anthropic({ maxRetries: 1, fetch: (input, init) => globalThis.fetch(input, init) });
   return client;
 }
 

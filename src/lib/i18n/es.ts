@@ -1118,13 +1118,37 @@ export const es = {
     breakdownCashLeft: "Queda sobre el colchón",
     breakdownCashFits: (amount: string) => `Puede pagarla, sobran ${amount}`,
     breakdownCashShort: (amount: string) => `Faltan ${amount} en esa fecha`,
+    breakdownCashLeftOnDate: (date: string) => `Queda sobre el colchón el ${date}`,
+    cashWindowUntilPay: (date: string) => `Después, hasta el próximo sueldo el ${date}`,
+    cashWindowUntilEnd: (date: string) => `Después, hasta el fin del período (${date})`,
+    cashWindowPayments: (date: string, count: number) => `Pagos que vencen después del ${date} (${count})`,
+    cashWindowNoPayments: (date: string) => `No vence nada más en esta cuenta después del ${date}.`,
+    cashWindowPay: "Sueldo esperado",
+    cashWindowLater: "Cuotas posteriores de esta compra",
+    cashWindowLowest: "Saldo más bajo",
+    cashWindowLowestOn: (date: string) => `el ${date}`,
+    cashWindowAboveBuffer: "Sobre el colchón en su punto más bajo",
+    cashOk: (amount: string, date: string) => `Puede pagarla, sobran ${amount} en su punto más bajo (${date})`,
+    cashDip: (amount: string, date: string) => `Puede pagarla, pero baja ${amount} del colchón el ${date}`,
+    cashShortAfter: (amount: string, date: string) => `No puede pagarla: queda ${amount} bajo cero el ${date}`,
+    verdictDipsBuffer: "Puedes pagarla, pero toca tu colchón",
+    cashDipSummary: (account: string, date: string, balance: string, below: string) =>
+      `Puedes pagarla, pero ${account} bajaría a ${balance} el ${date}, ${below} por debajo de su colchón, antes de su próximo sueldo.`,
+    cashDipAlso: (account: string, date: string, below: string) => `${account} también bajaría ${below} de su colchón el ${date}, antes de su próximo sueldo.`,
+    cannotPayAfterSummary: (account: string, date: string, amount: string) =>
+      `El ${date}, ${account} quedaría ${amount} bajo cero: los pagos que vencen después de este, antes de su próximo sueldo, se llevan más que todo su colchón.`,
+    acknowledgeDipLabel: "Entiendo que esto toca el colchón, y la registro de todos modos.",
+    shortfallDip: (period: string, account: string, date: string, amount: string) =>
+      `${period}: el ${date}, ${account} quedaría ${amount} por debajo de su colchón antes de su próximo sueldo.`,
+    shortfallCashAfter: (period: string, account: string, date: string, amount: string) =>
+      `${period}: el ${date}, ${account} quedaría ${amount} bajo cero antes de su próximo sueldo.`,
     acknowledgeOverPlanLabel: "Entiendo que esto se pasa del plan, y la registro de todos modos.",
     shortfallOverPlan: (period: string, amount: string) => `${period}: se pasa del plan por ${amount}.`,
     shortfallCash: (period: string, account: string, date: string, amount: string) =>
       `${period}: el ${date}, a ${account} le faltarían ${amount} para pagarla y mantener su colchón.`,
     incomeUsedHeading: "Sueldos que usó la proyección",
     incomeUsedDescription:
-      "El sueldo de cada cuenta para esta mitad del mes, aprendido de sus pagos recientes: el más nuevo cuenta más. Una fuente sin pagos en los últimos 2 períodos comparables no se cuenta, el ingreso marcado como único nunca se cuenta y un depósito muy por encima del sueldo habitual cuenta como el sueldo habitual.",
+      "El sueldo de cada cuenta para esta mitad del mes, aprendido de sus pagos recientes: el más nuevo cuenta más. Una fuente sin pagos en los últimos 2 períodos comparables no se cuenta, el ingreso marcado como único nunca se cuenta un depósito muy por encima del sueldo habitual cuenta como el sueldo habitual, y también el período más antiguo cuando está muy lejos del sueldo en que coinciden los más nuevos.",
     incomeUsedFor: (half: string, account: string, amount: string) => `${account}, ${half}: ${amount}`,
     incomeUsedHalfA: "del 1 al 15",
     incomeUsedHalfB: "del 16 a fin de mes",
@@ -1132,6 +1156,8 @@ export const es = {
     incomeUsedNothing: "no se recibió nada",
     incomeUsedMoved: (from: string) => `registrado en ${from}, contado aquí`,
     incomeUsedIrregular: (counted: string) => `por encima del sueldo habitual, contado como ${counted}`,
+    incomeUsedOutlier: (counted: string, below: boolean) =>
+      `contado como sueldo habitual (${counted}): muy por ${below ? "debajo" : "encima"} de los demás`,
     incomeUsedCheckin: "sueldo del check-in",
     incomeStopped: (account: string, last: string) =>
       `${account}: no se cuenta; no ha recibido sueldo desde ${last}, así que esta fuente parece haberse detenido.`,
@@ -1190,6 +1216,9 @@ export const es = {
     breakdownGoal: (goal: string | null) => (goal ? `Apartado para ${goal}` : "Apartado para metas"),
     breakdownEstimated: "estimado",
     breakdownEssential: "Gastos fijos esenciales",
+    breakdownSpent: "Gastado hasta ahora en este período",
+    breakdownSpentHint: "lo gastado en tus presupuestos, esenciales incluidos",
+    breakdownGoalOutside: "Dinero de metas movido fuera del plan",
     breakdownPurchase: "Esta compra",
     breakdownBuffer: "Colchón protegido",
     breakdownCap: "Bajo cero antes del día de cobro",
