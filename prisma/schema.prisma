@@ -754,3 +754,47 @@ model PaydayPlanAllocation {
   @@index([paydayCheckinId, type])
   @@index([accountId])
 }
+
+/// One call to the Claude API, or one call skipped (src/lib/llm/client.ts):
+/// the spend ledger behind the monthly cap (AI_MONTHLY_BUDGET_USD), the
+/// per-feature daily caps and Settings' "AI this month". Written by the
+/// client only, after each call or skip; never edited. `costUsd` is computed
+/// from the token counts with the price table in src/lib/llm/pricing.ts.
+model AiUsage {
+  id               String   @id @default(cuid())
+  /// The feature that asked (email, checkin_advice, afford_advice, statement,
+  /// inbox, categorize, recap, ...); the overnight evaluation writes
+  /// "eval:<feature>".
+  feature          String
+  model            String
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  costUsd          Decimal  @default(0) @db.Decimal(12, 6)
+  /// The call produced a validated result.
+  ok               Boolean
+  /// Why it did not: disabled, no_key, budget_month, budget_day, refusal,
+  /// invalid_output, numbers_rejected, timeout, error. Null when ok.
+  reason           String?
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+}
+
+/// A validated AI result kept by the hash of everything that went into it
+/// (src/lib/llm/client.ts), so the same screen with the same figures never
+/// pays twice. Advice only: nothing here is ever applied without the owner's
+/// tap. Rows past `expiresAt` are ignored and may be deleted.
+model AiResultCache {
+  id        String    @id @default(cuid())
+  feature   String
+  inputHash String
+  result    Json
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
+
+  @@unique([feature, inputHash])
+  @@index([expiresAt])
+}

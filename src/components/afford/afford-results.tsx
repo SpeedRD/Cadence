@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AffordAdvice } from "@/components/afford/afford-advice";
 import { PeriodBreakdownView } from "@/components/afford/period-breakdown";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -24,6 +25,7 @@ import { checkInCoverage, MIN_INCOME_HISTORY_PERIODS, showsEssentialFixed } from
 import { formatMoney, formatMoneyCompact, formatRate } from "@/lib/currency";
 import { formatDate, formatPeriodShort } from "@/lib/date-format";
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { parsePeriodKey, periodInfo } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
 import type { AffordSummary, AffordVerdict, PeriodVerdict } from "@/lib/afford";
@@ -152,7 +154,15 @@ function AffordSummaryCard({
     amount < 0 ? t.summaryOver(formatMoney(-amount, currency)) : formatMoney(amount, currency);
 
   let headline: string;
-  if (!viable && summary.shortfall && summary.largestFit) {
+  if (!viable && summary.outcome === "cannot_pay" && summary.cannotPay) {
+    headline = t.cannotPaySummary(
+      summary.account.name,
+      formatDate(summary.cannotPay.date, locale),
+      formatMoney(summary.cannotPay.amount, summary.cannotPay.currency),
+    );
+  } else if (!viable && summary.overPlan) {
+    headline = t.overPlanSummary(formatPeriodShort(summary.overPlan.period, locale), formatMoney(summary.overPlan.amount, summary.overPlan.currency));
+  } else if (!viable && summary.shortfall && summary.largestFit) {
     const shortPeriod = formatPeriodShort(summary.shortfall.period, locale);
     const short = formatMoney(summary.shortfall.amount, summary.shortfall.currency);
     headline =
@@ -333,7 +343,7 @@ function RecordCard({
         onCheckedChange={(checked) => onAcknowledgedChange(checked === true)}
       />
       <Label htmlFor={checkboxId} className="block text-sm leading-snug font-normal">
-        {t.acknowledgeLabel}
+        {verdict.outcome === "over_plan" ? t.acknowledgeOverPlanLabel : t.acknowledgeLabel}
       </Label>
     </div>
   );
@@ -410,6 +420,122 @@ function RecordCard({
   );
 }
 
+/**
+ * The verdict's outcome in plain words (A1): fits; can pay but goes over the
+ * plan by X, with where X would come from; or cannot pay, with the date and
+ * the amount short. Then the two "largest payment" answers when it does not
+ * fit. Every figure is the verdict's own.
+ */
+function VerdictExplanation({ verdict, locale }: { verdict: AffordVerdict; locale: Locale }) {
+  const t = getDictionary(locale).afford;
+  const summary = verdict.summary;
+  if (verdict.outcome === "fits") return <p>{t.fitsSummary(verdict.periods.length)}</p>;
+  const lines: string[] = [];
+  if (verdict.outcome === "cannot_pay" && summary?.cannotPay) {
+    const short = summary.cannotPay;
+    lines.push(t.cannotPaySummary(verdict.periods[0].account.name, formatDate(short.date, locale), formatMoney(short.amount, short.currency)));
+  }
+  const over = summary?.overPlan ?? null;
+  if (over) {
+    const money = (amount: number) => (amount > 0 ? formatMoney(amount, over.currency) : null);
+    lines.push(
+      (verdict.outcome === "cannot_pay" ? t.overPlanAlso : t.overPlanSummary)(formatPeriodShort(over.period, locale), formatMoney(over.amount, over.currency)),
+    );
+    if (over.check === "account") {
+      lines.push(t.overPlanAccount(verdict.periods[0].account.name));
+    } else {
+      const sources = t.overPlanSources(money(over.sources.budgets), money(over.sources.goals), money(over.sources.buffer), money(over.sources.beyond));
+      if (sources) lines.push(sources);
+    }
+    if (over.carryover > 0) lines.push(t.overPlanCarryover(formatMoney(over.carryover, over.currency)));
+  }
+  if (summary && (summary.largestFit || summary.largestPayable)) {
+    const amount = (value: { amount: number; currency: string } | null) =>
+      value === null ? null : value.amount > 0 ? formatMoney(value.amount, value.currency) : t.noPaymentFits;
+    lines.push(t.largestAnswers(amount(summary.largestFit), amount(summary.largestPayable), summary.account.name, summary.payments));
+  }
+  return (
+    <>
+      {lines.map((line, index) => (
+        <p key={index} data-verdict-line={index}>
+          {line}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/**
+ * "Paychecks the projection used" (A2): for each half of the month the plan
+ * lands in, each account's learned income - the comparable periods read,
+ * their weight, the deposits in them, which were moved back or counted at
+ * the usual pay - and the sources left out because they stopped. Read from
+ * each period's incomeSources; the first period of each half stands for
+ * every later one of that half (they read the same history).
+ */
+function IncomeUsedCard({ verdict, locale }: { verdict: AffordVerdict; locale: Locale }) {
+  const t = getDictionary(locale).afford;
+  const seen = new Set<string>();
+  const halves = verdict.periods.filter((period) => {
+    if (period.confirmed || seen.has(period.period.period)) return false;
+    seen.add(period.period.period);
+    return true;
+  });
+  if (halves.length === 0) return null;
+  const periodName = (key: string) => {
+    const ref = parsePeriodKey(key);
+    return ref ? formatPeriodShort(periodInfo(ref), locale) : key;
+  };
+  return (
+    <Card size="sm" data-income-used>
+      <CardHeader>
+        <CardTitle>{t.incomeUsedHeading}</CardTitle>
+        <CardDescription>{t.incomeUsedDescription}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {halves.map((period) => (
+          <div key={period.key} className="space-y-2">
+            {period.incomeSources.map((source) => {
+              const projection = source.projection;
+              if (!projection || projection.status === "none") return null;
+              const half = period.period.period === "A" ? t.incomeUsedHalfA : t.incomeUsedHalfB;
+              if (projection.status === "stopped") {
+                return (
+                  <p key={source.accountId} className="text-sm text-muted-foreground" data-income-stopped={source.accountId}>
+                    {t.incomeStopped(source.name, projection.lastPaid ? periodName(projection.lastPaid) : "-")}
+                  </p>
+                );
+              }
+              return (
+                <div key={source.accountId} data-income-source={source.accountId}>
+                  <p className="text-sm font-medium">{t.incomeUsedFor(half, source.name, formatMoney(projection.amount, source.currency))}</p>
+                  <ul className="mt-1 space-y-1 border-l-2 border-border/70 pl-3">
+                    {projection.periods.map((read) => (
+                      <li key={read.key} className="text-hint text-muted-foreground">
+                        <span className="text-foreground">{t.incomeUsedPeriod(periodName(read.key), read.weight)}</span>
+                        {": "}
+                        {read.lines.length === 0
+                          ? t.incomeUsedNothing
+                          : read.lines
+                              .map(
+                                (line) =>
+                                  `${formatMoney(line.amount, source.currency)} · ${formatDate(line.date, locale)}${line.kind === "checkin" ? ` (${t.incomeUsedCheckin})` : ""}${line.movedFrom ? ` (${t.incomeUsedMoved(periodName(line.movedFrom))})` : ""}`,
+                              )
+                              .join("; ")}
+                        {read.irregular ? ` - ${t.incomeUsedIrregular(formatMoney(read.counted, source.currency))}` : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AffordResults({
   verdict,
   recorded,
@@ -424,10 +550,13 @@ export function AffordResults({
   onPostPastChange,
   error,
   locale,
+  advice,
 }: {
   verdict: AffordVerdict;
   recorded: AffordRecordedPlan;
   accountName: string;
+  /** C2: the purchase as entered and what "Use this" does with an option; absent hides the advice. */
+  advice?: { payload: unknown; onUse: (change: { firstDate?: string; installments?: number; accountId?: string }) => void; aiEnabled: boolean };
   /** The inputs changed since this verdict was computed - shown, but nothing can be recorded from it. */
   stale: boolean;
   acknowledged: boolean;
@@ -539,26 +668,31 @@ export function AffordResults({
       >
         <Alert
           aria-live="polite"
+          data-outcome={verdict.outcome}
           className={cn(
-            verdict.viable ? "border-[var(--good)]/40" : "border-[var(--critical)]/40",
+            verdict.outcome === "fits"
+              ? "border-[var(--good)]/40"
+              : verdict.outcome === "over_plan"
+                ? "border-[var(--warning)]/40"
+                : "border-[var(--critical)]/40",
           )}
         >
           <AlertTitle className="flex items-center gap-2">
             <span
               className={cn(
-                "figure text-base",
-                verdict.viable ? "text-[var(--good)]" : "text-[var(--critical)]",
+                verdict.outcome === "fits" ? "figure text-base" : "text-base font-medium",
+                verdict.outcome === "fits"
+                  ? "text-[var(--good)]"
+                  : verdict.outcome === "over_plan"
+                    ? "text-[var(--warning)]"
+                    : "text-[var(--critical)]",
               )}
             >
-              {verdict.viable ? t.verdictViable : t.verdictNotViable}
+              {verdict.outcome === "fits" ? t.verdictFits : verdict.outcome === "over_plan" ? t.verdictOverPlan : t.verdictCannotPay}
             </span>
           </AlertTitle>
           <AlertDescription>
-            <p>
-              {verdict.viable
-                ? t.viableSummary(verdict.periods.length)
-                : t.notViableSummary(verdict.failing.length)}
-            </p>
+            <VerdictExplanation verdict={verdict} locale={locale} />
             {stale ? <p className="text-[var(--warning)]">{t.resultsStale}</p> : null}
           </AlertDescription>
         </Alert>
@@ -580,6 +714,8 @@ export function AffordResults({
             </div>
           </CardContent>
         </Card>
+
+        {advice?.aiEnabled && !stale ? <AffordAdvice key={JSON.stringify(advice.payload)} payload={advice.payload} onUse={advice.onUse} locale={locale} /> : null}
 
         <RecordCard {...recordProps} variant="phone" className="mt-5 sm:hidden" />
       </div>
@@ -603,6 +739,8 @@ export function AffordResults({
       {verdict.summary ? (
         <AffordSummaryCard summary={verdict.summary} viable={verdict.viable} locale={locale} />
       ) : null}
+
+      <IncomeUsedCard verdict={verdict} locale={locale} />
 
       <Card>
         <CardContent>
@@ -771,6 +909,24 @@ export function AffordResults({
             <ul className="list-disc space-y-1 pl-4 text-sm">
               {verdict.failing.flatMap((period: PeriodVerdict) => {
                 const lines: { key: string; text: string }[] = [];
+                if (period.cash && !period.cash.passes) {
+                  lines.push({
+                    key: `${period.key}-cash`,
+                    text: t.shortfallCash(
+                      formatPeriodShort(period.period, locale),
+                      period.account.name,
+                      formatDate(period.cash.date, locale),
+                      formatMoney(period.cash.shortfall, period.account.currency),
+                    ),
+                  });
+                }
+                if (period.overPlan) {
+                  lines.push({
+                    key: `${period.key}-plan`,
+                    text: t.shortfallOverPlan(formatPeriodShort(period.period, locale), formatMoney(period.overPlan.amount, period.overPlan.currency)),
+                  });
+                }
+                if (period.cash) return lines;
                 if (!period.account.passes) {
                   lines.push({
                     key: `${period.key}-account`,

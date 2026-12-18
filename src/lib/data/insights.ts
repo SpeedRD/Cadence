@@ -34,6 +34,7 @@ import { getAppContext } from "@/lib/data/context";
 import { forecastGoalFunding } from "@/lib/data/goal-forecast";
 import { getGoalRoadmapStatuses } from "@/lib/data/payday";
 import { findRecurringSuggestions } from "@/lib/data/recurring-suggestions";
+import { loadSpendingSignals } from "@/lib/data/spending-signals";
 
 /** Every dismissal on record, as the refs withoutDismissed() takes. */
 export async function listInsightDismissals(): Promise<InsightRef[]> {
@@ -54,11 +55,14 @@ export async function loadInsightContext(
   context: AffordContext,
   affordRechecks?: AffordTrackedItem[],
 ): Promise<InsightContext> {
-  const [tracked, recurringSuggestions, goalRoadmaps, goalForecasts] = await Promise.all([
+  const [tracked, recurringSuggestions, goalRoadmaps, goalForecasts, spendingSignals] = await Promise.all([
     affordRechecks ?? recheckAffordItems(context),
     findRecurringSuggestions(context),
     getGoalRoadmapStatuses(context),
     forecastGoalFunding(context),
+    // The Smart Inbox's spending signals (C4): a failure here leaves the
+    // Inbox exactly as it was before them, never broken.
+    loadSpendingSignals(context).catch(() => null),
   ]);
   return {
     dictionary: getDictionary(context.language),
@@ -70,6 +74,7 @@ export async function loadInsightContext(
     recurringSuggestions,
     goalRoadmaps,
     goalForecasts,
+    spendingSignals,
   };
 }
 

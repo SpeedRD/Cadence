@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AccountDialog } from "@/components/accounts/account-dialog";
+import { StatementCheckDialog } from "@/components/accounts/statement-check-dialog";
 import { PageHeader } from "@/components/page-header";
 import { SourceBadge } from "@/components/source-badge";
 import { EmptyState, Stat } from "@/components/stat";
@@ -32,6 +33,7 @@ import { toISODate } from "@/lib/date";
 import { getDictionary } from "@/lib/i18n";
 import { labelFor } from "@/lib/labels";
 import { prisma } from "@/lib/prisma";
+import { aiAvailable, readBudgetConfig } from "@/lib/llm/budget";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Account - Cadence" };
@@ -68,6 +70,8 @@ export default async function AccountDetailPage({
         title={account.name}
         description={`${labelFor(common.accountTypeLabels, account.type)} · ${account.currency}`}
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+          {aiAvailable(readBudgetConfig()) ? <StatementCheckDialog accountId={account.id} accountCurrency={account.currency} locale={context.language} /> : null}
           <AccountDialog
             values={{
               id: account.id,
@@ -85,6 +89,7 @@ export default async function AccountDetailPage({
               </Button>
             }
           />
+          </div>
         }
       />
 

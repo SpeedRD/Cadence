@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { runDailyAi } from "@/lib/data/ai-daily";
 import { postingFailureReason } from "@/lib/data/context";
 import { today } from "@/lib/date";
 import {
@@ -47,5 +48,9 @@ export async function GET(request: NextRequest) {
   const failed = result.itemsFailed > 0;
   if (failed) console.error(message);
   else console.log(message);
-  return NextResponse.json({ ok: !failed, ...result, message }, { status: failed ? 500 : 200 });
+  // The daily AI work (C4 Inbox wording, C6 recap), after posting so it reads
+  // today's ledger. Advisory only and never fatal: a skip or failure is
+  // logged and the run's answer is the posting's.
+  const ai = await runDailyAi().catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
+  return NextResponse.json({ ok: !failed, ...result, message, ai }, { status: failed ? 500 : 200 });
 }

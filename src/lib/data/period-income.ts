@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { accountAmount, moneyRow } from "@/lib/account-money";
 import { convert } from "@/lib/currency";
 import { num, round2 } from "@/lib/money";
-import { incomeWindow, periodInfo, type PeriodRef } from "@/lib/period";
+import { incomeWindow, paydayDateFor, periodInfo, type PeriodRef } from "@/lib/period";
 import {
   adoptedWithoutIds,
   incomePeriodFor,
@@ -35,22 +35,44 @@ export interface PeriodIncomeFigures {
 }
 
 /**
- * The income of each of `periods` on `basis`, keyed by period key. One read of
- * the rows (from the first period's income window to the last period's end)
- * and one of their confirmed check-ins.
- * Every account is included, archived ones too; a caller that projects
- * (Afford) keeps the accounts it projects.
+ * One deposit (or a check-in's own paycheck) as period income counts it:
+ * the period it is attributed to, the account, and what it adds on the
+ * basis it was loaded on - `amount` in the account's currency, `original`
+ * in the row's own. A check-in paycheck has no row of its own here (its
+ * PAYDAY_CHECKIN row is never counted); it is dated on the planned period's
+ * payday (paydayDateFor).
  */
-export async function loadPeriodIncome(
+export interface PeriodIncomeLine {
+  periodKey: string;
+  accountId: string;
+  date: Date;
+  /** In the account's currency. */
+  amount: number;
+  /** In `currency`, the row's own. */
+  original: number;
+  currency: string;
+  kind: "deposit" | "checkin";
+  transactionId: string | null;
+  note: string | null;
+}
+
+/**
+ * Every line period income is summed from, for each of `periods` on
+ * `basis` - the one attribution (src/lib/period-income.ts). loadPeriodIncome
+ * sums these; Afford's income projection (src/lib/income-pattern.ts) reads
+ * them one by one to recognize the regular paychecks. One read of the rows
+ * (from the first period's income window to the last period's end) and one
+ * of their confirmed check-ins. Every account is included, archived ones too;
+ * a line on an account the database no longer knows is dropped.
+ */
+export async function loadPeriodIncomeLines(
   periods: readonly PeriodRef[],
   basis: IncomeBasis,
   context: Pick<AppContext, "displayCurrency" | "rates" | "today">,
-): Promise<Map<string, PeriodIncomeFigures>> {
+): Promise<PeriodIncomeLine[]> {
   const infos = periods.map(periodInfo);
-  const result = new Map<string, PeriodIncomeFigures>(
-    infos.map((period) => [period.key, { byAccount: new Map<string, number>(), total: 0 }]),
-  );
-  if (infos.length === 0) return result;
+  if (infos.length === 0) return [];
+  const keys = new Set(infos.map((period) => period.key));
 
   // Every day a row counting in one of the periods can carry: its income
   // window, which opens before its first day, and its own days, which one-off
@@ -60,6 +82,7 @@ export async function loadPeriodIncome(
   const [rows, checkins, accounts] = await Promise.all([
     prisma.transaction.findMany({
       where: { type: "INCOME", date: { gte: from, lte: through } },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
       select: {
         accountId: true,
         date: true,
@@ -69,6 +92,7 @@ export async function loadPeriodIncome(
         type: true,
         isOneOffIncome: true,
         reimbursesTransactionId: true,
+        note: true,
         id: true,
         _count: { select: { earmarks: true } },
       },
@@ -88,16 +112,12 @@ export async function loadPeriodIncome(
     prisma.account.findMany({ select: { id: true, currency: true } }),
   ]);
   const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
+  const lines: PeriodIncomeLine[] = [];
 
-  const add = (periodKey: string, accountId: string, amount: number, currency: string) => {
-    const figures = result.get(periodKey);
-    const accountCurrency = currencyByAccount.get(accountId);
-    if (!figures || !accountCurrency) return;
-    figures.byAccount.set(
-      accountId,
-      (figures.byAccount.get(accountId) ?? 0) + convert(amount, currency, accountCurrency, context.rates),
-    );
-    figures.total += convert(amount, currency, context.displayCurrency, context.rates);
+  const push = (line: Omit<PeriodIncomeLine, "amount">) => {
+    const accountCurrency = currencyByAccount.get(line.accountId);
+    if (!keys.has(line.periodKey) || !accountCurrency) return;
+    lines.push({ ...line, amount: convert(line.original, line.currency, accountCurrency, context.rates) });
   };
 
   // As an estimate a deposit leaves out what of it is earmarked for a
@@ -114,7 +134,16 @@ export async function loadPeriodIncome(
   for (const row of rows) {
     const income = { ...row, amount: num(row.amount), earmarked: cover.get(row.id) ?? 0 };
     if (!rowCountsAsIncome(income, basis)) continue;
-    add(incomePeriodFor(row).key, row.accountId, rowIncome(income, basis), row.currency);
+    push({
+      periodKey: incomePeriodFor(row).key,
+      accountId: row.accountId,
+      date: row.date,
+      original: rowIncome(income, basis),
+      currency: row.currency,
+      kind: "deposit",
+      transactionId: row.id,
+      note: row.note,
+    });
   }
   for (const checkin of checkins) {
     const key = periodInfo(checkin).key;
@@ -129,8 +158,40 @@ export async function loadPeriodIncome(
         },
         basis,
       );
-      add(key, snapshot.accountId, amount, snapshot.currency);
+      push({
+        periodKey: key,
+        accountId: snapshot.accountId,
+        date: paydayDateFor(checkin),
+        original: amount,
+        currency: snapshot.currency,
+        kind: "checkin",
+        transactionId: null,
+        note: null,
+      });
     }
+  }
+  return lines;
+}
+
+/**
+ * The income of each of `periods` on `basis`, keyed by period key: the
+ * lines loadPeriodIncomeLines attributes to it, summed per account (in the
+ * account's currency) and in total (in the display currency).
+ */
+export async function loadPeriodIncome(
+  periods: readonly PeriodRef[],
+  basis: IncomeBasis,
+  context: Pick<AppContext, "displayCurrency" | "rates" | "today">,
+): Promise<Map<string, PeriodIncomeFigures>> {
+  const infos = periods.map(periodInfo);
+  const result = new Map<string, PeriodIncomeFigures>(
+    infos.map((period) => [period.key, { byAccount: new Map<string, number>(), total: 0 }]),
+  );
+  for (const line of await loadPeriodIncomeLines(infos, basis, context)) {
+    const figures = result.get(line.periodKey);
+    if (!figures) continue;
+    figures.byAccount.set(line.accountId, (figures.byAccount.get(line.accountId) ?? 0) + line.amount);
+    figures.total += convert(line.original, line.currency, context.displayCurrency, context.rates);
   }
   return result;
 }

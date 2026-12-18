@@ -7,8 +7,12 @@
  * src/lib/afford.ts); nothing is computed a second way. The lines are the
  * check's own terms, so they add up to its figure exactly:
  *
- *   account   income + oneOff - committed - essentialFixed - buffer = headroomBefore,
- *             less the installment = headroomAfter (the account's currency)
+ *   account   income + oneOff + carryover - committed - essentialFixed - buffer - cap
+ *             = headroomBefore, less the installment = headroomAfter (the
+ *             account's currency; carryover and cap are its shares, A1)
+ *   cash      balance + expected pay - payments due - earlier payments of
+ *             this purchase - this payment - buffer = left on the tightest
+ *             payment date (the account's currency, A1)
  *   flexible  income + oneOff + carryover - committed - essentialFixed - buffer - cap
  *             = availableBefore (K4), less the installment = availableAfter
  *             (the display currency)
@@ -21,11 +25,22 @@ import { convert, type RateTable } from "@/lib/currency";
 import { round2 } from "@/lib/money";
 import type { PeriodInfo } from "@/lib/period";
 
-import type { AffordVerdict, PeriodVerdict, ScheduledPayment } from "@/lib/afford";
+import type { AffordVerdict, CashCheck, PeriodVerdict, ScheduledPayment } from "@/lib/afford";
 
 export type BreakdownCheck = "account" | "flexible";
 
-export type BreakdownLineKey = "income" | "oneOff" | "carryover" | "scheduled" | "essential" | "purchase" | "buffer" | "cap";
+export type BreakdownLineKey =
+  | "income"
+  | "oneOff"
+  | "carryover"
+  | "scheduled"
+  | "essential"
+  | "purchase"
+  | "buffer"
+  | "cap"
+  | "balance"
+  | "expectedPay"
+  | "earlier";
 
 export interface BreakdownLine {
   key: BreakdownLineKey;
@@ -60,10 +75,48 @@ export interface CheckBreakdown {
 export interface PeriodBreakdown {
   key: string;
   period: PeriodInfo;
-  /** The check that decides the period's verdict, shown as the sum. */
+  /** The plan check that decides the period's verdict, shown as the sum. */
   deciding: CheckBreakdown;
-  /** The other check, shown as one line under it. */
+  /** The other plan check, shown as one line under it. */
   other: CheckBreakdown;
+  /** Whether the account can pay on the date (A1), as a sum; null when the verdict had no cash plan. */
+  cash: CashBreakdown | null;
+}
+
+/** The cash check as a sum (CashCheck in src/lib/afford.ts), in the account's currency. */
+export interface CashBreakdown {
+  currency: string;
+  accountName: string;
+  /** The payment date the figures are taken at. */
+  date: Date;
+  lines: BreakdownLine[];
+  /** The flows behind "expectedPay" and "scheduled". */
+  flows: CashCheck["flows"];
+  left: number;
+  passes: boolean;
+  shortfall: number;
+}
+
+/** The period's cash check as a sum; null when it has none. */
+export function cashBreakdown(period: Pick<PeriodVerdict, "cash" | "account">): CashBreakdown | null {
+  const cash = period.cash;
+  if (!cash) return null;
+  const lines: BreakdownLine[] = [{ key: "balance", sign: cash.balance >= 0 ? 1 : -1, amount: Math.abs(cash.balance) }];
+  if (cash.expectedPay > 0) lines.push({ key: "expectedPay", sign: 1, amount: cash.expectedPay });
+  if (cash.payments > 0) lines.push({ key: "scheduled", sign: -1, amount: cash.payments });
+  if (cash.earlier > 0) lines.push({ key: "earlier", sign: -1, amount: cash.earlier });
+  lines.push({ key: "purchase", sign: -1, amount: cash.installment });
+  lines.push({ key: "buffer", sign: -1, amount: cash.buffer });
+  return {
+    currency: period.account.currency,
+    accountName: period.account.name,
+    date: cash.date,
+    lines,
+    flows: cash.flows,
+    left: cash.left,
+    passes: cash.passes,
+    shortfall: cash.shortfall,
+  };
 }
 
 /** The signed sum of `lines`, to the cent - what the harness compares with the check's own figure. */
@@ -111,11 +164,11 @@ export function checkBreakdown(period: PeriodVerdict, check: BreakdownCheck, opt
           currency: account.currency,
           income: account.income,
           oneOff: account.oneOffIncome ?? 0,
-          carryover: 0,
+          carryover: account.carryover ?? 0,
           committed: account.committed,
           essential: account.essentialFixed,
           buffer: account.buffer,
-          cap: 0,
+          cap: Math.max(0, account.cap ?? 0),
           installment: account.installment,
           before: account.headroomBefore,
           after: account.headroomAfter,
@@ -190,6 +243,7 @@ export function periodBreakdown(
     period: period.period,
     deciding: checkBreakdown(full, deciding, options),
     other: checkBreakdown(full, deciding === "account" ? "flexible" : "account", options),
+    cash: options.recorded ? null : cashBreakdown(full),
   };
 }
 

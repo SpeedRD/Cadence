@@ -515,6 +515,8 @@ export function PaydayCheckinDialog({
                 cushion={room.cushion}
                 onChange={updateFlexible}
                 t={t}
+                periodKey={plan.period.key}
+                locale={locale}
               />
             ) : null}
             {step === 5 ? (

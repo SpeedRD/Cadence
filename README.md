@@ -406,6 +406,31 @@ Subscriptions and Savings/Investment can be renamed but never removed.
 
 ![Category reassignment dialog mid-flow: a category's transactions, recurring items and period budgets about to move to another category](screenshots/settings-categories-reassign.png)
 
+### AI suggestions
+
+Cadence uses Claude for suggestions woven into the screens above, never a chat:
+the Afford page's **Get advice** (a better timing, number of payments or account,
+among alternatives Cadence evaluated with its own checks), advice for each
+flexible budget in the payday check-in's Step 4 (**Apply all** or one at a time),
+**Check a statement** on an account (a PDF or CSV read by AI, then matched to
+Cadence deterministically; each difference has a one-tap fix, and the file is never
+stored), category suggestions in Review and the CSV import, a short recap of the
+period that just closed on the Dashboard, plainer wording and ranking for the
+Inbox, the next pay periods' pressure points and a subscription review on the
+Recurring page. The rules they share (`src/lib/llm`): the AI never computes money
+(it receives figures Cadence computed, and any answer citing a number not among
+them is dropped), descriptions, e-mails and statements are passed as untrusted
+data, account and card numbers are masked before anything leaves, nothing is
+applied without your tap, and every call is metered: Settings shows **AI this
+month** against a hard monthly cap. With `AI_ENABLED=false`, no API key or the
+budget spent, every screen is exactly what it was without AI.
+
+The Inbox also gained deterministic spending signals (`src/lib/spending-signals.ts`):
+a budget on pace to be overspent, a subscription that changed price, possible
+duplicate and unusually large charges, a posted payment your bank data does not
+show, what card purchases in another currency cost above the official rate, and
+uncategorized expenses.
+
 ### Currencies, languages and the PIN
 
 Every account, transaction, recurring item and goal is in USD, DOP or EUR. Market rates
@@ -534,7 +559,10 @@ pay-period boundaries.
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Email automation | Gmail OAuth |
 | `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | Email automation | Outlook OAuth |
 | `MICROSOFT_TENANT_ID` | Email automation (optional) | Outlook tenant; defaults to `common` |
-| `ANTHROPIC_API_KEY` | Email automation | Parses transactional emails into structured data |
+| `ANTHROPIC_API_KEY` | Email automation, AI suggestions | Parses transactional emails; powers the AI suggestions below. Without it the app works exactly as without AI |
+| `AI_ENABLED` | AI suggestions (optional) | `false` turns every AI suggestion off (email parsing keeps running). Default on |
+| `AI_MONTHLY_BUDGET_USD` | AI suggestions (optional) | Hard monthly cap on AI spend, default `10`. Past it, suggestions stop until next month |
+| `AI_DAILY_CAP_<FEATURE>` | AI suggestions (optional) | Per-feature daily cap in USD (e.g. `AI_DAILY_CAP_STATEMENT=0.75`); defaults in `src/lib/llm/budget.ts` |
 
 ## Deployment
 

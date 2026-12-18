@@ -5,6 +5,7 @@ import { useId, useTransition } from "react";
 import { toast } from "sonner";
 
 import type { Option } from "@/components/form/selects";
+import { CategorySuggestionChip, type CategoryAiSuggestion } from "@/components/ai/ai-suggestion";
 import { PostedMatchNotice } from "@/components/transactions/posted-match-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -94,6 +95,8 @@ export function initialPicks(row: StagedRow) {
 type PickProps = {
   /** What this row matches on the picked account - a charge recurring posting already wrote - or null. */
   postedMatch: PostedMatch | null;
+  /** C5: an AI category suggestion for a row that arrived with none; applied only by its Apply button. */
+  aiSuggestion?: CategoryAiSuggestion;
   accountId: string;
   categoryId: string;
   onAccountChange: (value: string) => void;
@@ -172,6 +175,7 @@ export function ReviewRow({
   onEdit,
   locale,
   postedMatch,
+  aiSuggestion,
   accountId,
   categoryId,
   onAccountChange,
@@ -228,14 +232,25 @@ export function ReviewRow({
             {categories.find((c) => c.id === row.suggestedCategoryId)?.name ?? "-"}
           </span>
         ) : (
-          <CategoryPicker
-            categories={categories}
-            value={categoryId}
-            onChange={onCategoryChange}
-            t={t}
-            placeholder={common.category}
-            size="sm"
-          />
+          <>
+            <CategoryPicker
+              categories={categories}
+              value={categoryId}
+              onChange={onCategoryChange}
+              t={t}
+              placeholder={common.category}
+              size="sm"
+            />
+            {aiSuggestion ? (
+              <CategorySuggestionChip
+                className="mt-1.5"
+                suggestion={aiSuggestion}
+                applied={categoryId === aiSuggestion.categoryId}
+                onApply={() => onCategoryChange(aiSuggestion.categoryId)}
+                locale={locale}
+              />
+            ) : null}
+          </>
         )}
       </TableCell>
       <TableCell className="w-56">
@@ -284,6 +299,7 @@ export function ReviewCard({
   onEdit,
   locale,
   postedMatch,
+  aiSuggestion,
   accountId,
   categoryId,
   onAccountChange,
@@ -368,6 +384,14 @@ export function ReviewCard({
                 placeholder={common.category}
                 size="default"
               />
+              {aiSuggestion ? (
+                <CategorySuggestionChip
+                  suggestion={aiSuggestion}
+                  applied={categoryId === aiSuggestion.categoryId}
+                  onApply={() => onCategoryChange(aiSuggestion.categoryId)}
+                  locale={locale}
+                />
+              ) : null}
             </div>
           </div>
           <div className="flex items-center gap-2">

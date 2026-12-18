@@ -3,10 +3,11 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { PaydayAmountInput } from "@/components/payday/amount-input";
+import { CheckinAdvicePanel } from "@/components/payday/checkin-advice-panel";
 import { formatMoney } from "@/lib/currency";
 import { round2 } from "@/lib/money";
 import { flexibleStepNote } from "@/lib/payday";
-import type { Dictionary } from "@/lib/i18n";
+import type { Dictionary, Locale } from "@/lib/i18n";
 import type { PaydayCategoryDraft, SuggestionBasis } from "@/lib/data/payday";
 
 function basisLabel(basis: SuggestionBasis, t: Dictionary["payday"]) {
@@ -23,6 +24,8 @@ export function StepFlexible({
   cushion,
   onChange,
   t,
+  periodKey,
+  locale,
 }: {
   /** The rows as resolved against `available`: each suggestion already scaled to it. */
   categories: PaydayCategoryDraft[];
@@ -34,6 +37,9 @@ export function StepFlexible({
   cushion: number;
   onChange: (categoryId: string, plannedAmount: number) => void;
   t: Dictionary["payday"];
+  /** The plan period, for C1's advice. */
+  periodKey?: string;
+  locale?: Locale;
 }) {
   const allocated = round2(categories.reduce((sum, c) => sum + c.plannedAmount, 0));
   const remaining = round2(available - allocated);
@@ -45,6 +51,16 @@ export function StepFlexible({
           has no room left (B40) is another, and says so. */}
       {note === "no_history" ? <p className="text-sm text-muted-foreground">{t.noSuggestionsYetNote}</p> : null}
       {note === "deficit" ? <p className="text-sm text-muted-foreground">{t.flexibleDeficitNote}</p> : null}
+      {periodKey && locale && categories.length > 0 ? (
+        <CheckinAdvicePanel
+          periodKey={periodKey}
+          available={available}
+          planned={Object.fromEntries(categories.map((category) => [category.categoryId, category.plannedAmount]))}
+          displayCurrency={displayCurrency}
+          onApply={(categoryId, amount) => onChange(categoryId, amount)}
+          locale={locale}
+        />
+      ) : null}
       {categories.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t.noFlexibleCategoriesConfigured}</p>
       ) : (

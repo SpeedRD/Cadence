@@ -51,9 +51,12 @@ export function AffordCalculator({
   defaultCurrency,
   today,
   locale,
+  aiEnabled = false,
 }: {
   accounts: Option[];
   defaultCurrency: string;
+  /** C2: whether "Get advice" is offered under a verdict. */
+  aiEnabled?: boolean;
   /** "YYYY-MM-DD" in the app's timezone - the default first payment date. */
   today: string;
   locale: Locale;
@@ -387,6 +390,22 @@ export function AffordCalculator({
             postPast={postsPast}
             onPostPastChange={choosePostPast}
             error={error}
+            advice={{
+              payload: { ...payload, acknowledged: false },
+              aiEnabled,
+              onUse: (change) => {
+                const next = {
+                  ...payload,
+                  ...(change.firstDate ? { firstDate: change.firstDate } : {}),
+                  ...(change.installments ? { installments: change.installments } : {}),
+                  ...(change.accountId ? { accountId: change.accountId } : {}),
+                };
+                if (change.firstDate) setFirstDate(change.firstDate);
+                if (change.installments) setCountText(String(change.installments));
+                if (change.accountId) setAccountId(change.accountId);
+                evaluate(next);
+              },
+            }}
             locale={locale}
           />
         </div>

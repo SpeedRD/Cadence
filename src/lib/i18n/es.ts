@@ -1,3 +1,4 @@
+import { aiEs } from "./ai-es";
 import type { Dictionary } from "./en";
 
 /** "1 período de pago comparable", "4 períodos de pago comparables". */
@@ -1077,6 +1078,63 @@ export const es = {
     resultsStale: "La compra cambió desde este veredicto: vuelve a comprobar antes de registrarla.",
     verdictViable: "Viable",
     verdictNotViable: "No viable",
+    verdictFits: "Cabe",
+    verdictOverPlan: "Puedes pagarla, pero se pasa del plan",
+    verdictCannotPay: "No puedes pagarla",
+    fitsSummary: (count: number) =>
+      count === 1
+        ? "La cuenta puede pagarla en su fecha y el período de pago mantiene su plan con ella."
+        : `La cuenta puede pagar cada cuota en su fecha y los ${count} períodos de pago mantienen su plan con ellas.`,
+    overPlanSummary: (period: string, amount: string) =>
+      `Puedes pagarla, pero se pasa del plan de ${period} por ${amount}.`,
+    overPlanSources: (budgets: string | null, goals: string | null, buffer: string | null, beyond: string | null) => {
+      const parts = [
+        budgets ? `${budgets} que el plan deja para tus presupuestos` : null,
+        goals ? `${goals} del ahorro para metas del período` : null,
+        buffer ? `${buffer} de tu colchón protegido` : null,
+        beyond ? `${beyond} más que todo eso` : null,
+      ].filter((part): part is string => part !== null);
+      return parts.length === 0 ? "" : `Este pago tomaría ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}`}.`;
+    },
+    overPlanAlso: (period: string, amount: string) => `Además se pasa del plan de ${period} por ${amount}.`,
+    overPlanCarryover: (amount: string) => `El plan ya cuenta ${amount} de remanente del período anterior.`,
+    overPlanAccount: (account: string) =>
+      `Lo que se queda corto es la parte del plan de ${account}: su dinero ya está planificado para otras cosas y el margen que queda está en tus otras cuentas.`,
+    cannotPaySummary: (account: string, date: string, amount: string) =>
+      `El ${date}, a ${account} le faltarían ${amount}: su saldo proyectado, menos todo lo que vence hasta entonces y su colchón, queda bajo cero.`,
+    largestAnswers: (fit: string | null, payable: string | null, account: string, payments: number) =>
+      [
+        fit !== null ? `${payments === 1 ? "Pago" : "Cuota igual"} más grande que cabe en tu plan: ${fit}.` : null,
+        payable !== null ? `${payments === 1 ? "Pago" : "Cuota igual"} más grande que ${account} puede pagar en cada fecha: ${payable}.` : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    noPaymentFits: "ninguno",
+    breakdownCash: (account: string, date: string) => `Pagarla desde ${account} el ${date}`,
+    breakdownBalance: "Saldo hoy",
+    breakdownExpectedPay: "Sueldo esperado hasta entonces",
+    breakdownCashScheduled: (count: number) => `Pagos que vencen hasta entonces (${count})`,
+    breakdownEarlier: "Cuotas anteriores de esta compra",
+    breakdownCashLeft: "Queda sobre el colchón",
+    breakdownCashFits: (amount: string) => `Puede pagarla, sobran ${amount}`,
+    breakdownCashShort: (amount: string) => `Faltan ${amount} en esa fecha`,
+    acknowledgeOverPlanLabel: "Entiendo que esto se pasa del plan, y la registro de todos modos.",
+    shortfallOverPlan: (period: string, amount: string) => `${period}: se pasa del plan por ${amount}.`,
+    shortfallCash: (period: string, account: string, date: string, amount: string) =>
+      `${period}: el ${date}, a ${account} le faltarían ${amount} para pagarla y mantener su colchón.`,
+    incomeUsedHeading: "Sueldos que usó la proyección",
+    incomeUsedDescription:
+      "El sueldo de cada cuenta para esta mitad del mes, aprendido de sus pagos recientes: el más nuevo cuenta más. Una fuente sin pagos en los últimos 2 períodos comparables no se cuenta, el ingreso marcado como único nunca se cuenta y un depósito muy por encima del sueldo habitual cuenta como el sueldo habitual.",
+    incomeUsedFor: (half: string, account: string, amount: string) => `${account}, ${half}: ${amount}`,
+    incomeUsedHalfA: "del 1 al 15",
+    incomeUsedHalfB: "del 16 a fin de mes",
+    incomeUsedPeriod: (period: string, weight: number) => `${period} (peso ${weight})`,
+    incomeUsedNothing: "no se recibió nada",
+    incomeUsedMoved: (from: string) => `registrado en ${from}, contado aquí`,
+    incomeUsedIrregular: (counted: string) => `por encima del sueldo habitual, contado como ${counted}`,
+    incomeUsedCheckin: "sueldo del check-in",
+    incomeStopped: (account: string, last: string) =>
+      `${account}: no se cuenta; no ha recibido sueldo desde ${last}, así que esta fuente parece haberse detenido.`,
     viableSummary: (count: number) =>
       count === 1
         ? "El período de pago en el que cae conserva su colchón protegido y no entra en déficit con esta compra."
@@ -1170,7 +1228,7 @@ export const es = {
       coverage: "all" | "none" | "some" = "none",
       confirmedPeriods: string[] = [],
     ) =>
-      `${coverage === "none" ? "Todavía no existe un check-in del día de cobro para estos períodos. " : coverage === "some" ? `Hay un check-in del día de cobro confirmado para ${confirmedPeriods.join(", ")}, pero no para los demás períodos. ` : ""}${coverage === "none" ? "" : `Para ${confirmedPeriods.join(", ")} las cifras son las que confirmó el check-in (el sueldo que registraste, el colchón que guardó, su remanente, sus esenciales y su aporte a metas), así que el margen es el mismo "Disponible para categorías flexibles" que muestra el check-in. `}${coverage === "all" ? "En los demás, el ingreso se proyecta como" : "El ingreso se proyecta como"} ${periods === null ? "el promedio de los períodos de pago comparables indicados bajo cada período" : incomeBasisEs(periods)} (la misma mitad del mes), contado en todas las cuentas desde el primer período con ingresos en cualquiera de ellas, así que un sueldo que pasó de una cuenta a otra no se cuenta en ambas. Si tus ingresos cambiaron (un trabajo nuevo, por ejemplo), "Contar historial desde" en Ajustes define dónde empieza ese historial. Los compromisos de ${account} son exactos: cada elemento recurrente activo cargado a esa cuenta que vence en el período, calculado desde su propio calendario, incluida cualquier compra en cuotas ya registrada aquí y, en el período actual, lo que ya se registró además de lo que falta, más lo que un check-in del día de cobro confirmado haya planificado hacia tus metas para ese período.${coverage === "all" ? "" : " Donde todavía no hay un check-in confirmado, un estimado ocupa el lugar de ese aporte a metas: lo que seguirías aportando a cada meta a su ritmo actual, marcado con * y detallado abajo."} El colchón es la misma fórmula que el check-in aplica por cuenta, y las cifras del período suman todas las cuentas activas.`,
+      `${coverage === "none" ? "Todavía no existe un check-in del día de cobro para estos períodos. " : coverage === "some" ? `Hay un check-in del día de cobro confirmado para ${confirmedPeriods.join(", ")}, pero no para los demás períodos. ` : ""}${coverage === "none" ? "" : `Para ${confirmedPeriods.join(", ")} las cifras son las que confirmó el check-in (el sueldo que registraste, el colchón que guardó, su remanente, sus esenciales y su aporte a metas), así que el margen es el mismo "Disponible para categorías flexibles" que muestra el check-in. `}${coverage === "all" ? "En los demás, el ingreso se proyecta como" : "El ingreso se proyecta como"} ${periods === null ? "el promedio de los períodos de pago comparables indicados bajo cada período" : incomeBasisEs(periods)} (la misma mitad del mes), aprendido por cuenta de sus sueldos recientes (el más nuevo cuenta más), dejando fuera una fuente sin pagos en los últimos 2 períodos comparables y contando un depósito muy por encima del sueldo habitual como el sueldo habitual; mira "Sueldos que usó la proyección". Si tus ingresos cambiaron (un trabajo nuevo, por ejemplo), "Contar historial desde" en Ajustes define dónde empieza ese historial. Los compromisos de ${account} son exactos: cada elemento recurrente activo cargado a esa cuenta que vence en el período, calculado desde su propio calendario, incluida cualquier compra en cuotas ya registrada aquí y, en el período actual, lo que ya se registró además de lo que falta, más lo que un check-in del día de cobro confirmado haya planificado hacia tus metas para ese período.${coverage === "all" ? "" : " Donde todavía no hay un check-in confirmado, un estimado ocupa el lugar de ese aporte a metas: lo que seguirías aportando a cada meta a su ritmo actual, marcado con * y detallado abajo."} El colchón es la misma fórmula que el check-in aplica por cuenta, y las cifras del período suman todas las cuentas activas.`,
     projectionAccountColumns: (account: string) => `${account} (proyectado)`,
     projectionPeriodColumns: "Todas las cuentas (proyectado)",
     projectionIncome: "Ingreso",
@@ -1206,7 +1264,7 @@ export const es = {
     recordedNote: (amount: string, frequency: string, count: number, date: string, paid: number) =>
       `Registra un pago de ${amount} ${frequency}, ${count} ${count === 1 ? "vez" : "veces"} a partir del ${date}.${paid > 0 ? (paid === 1 ? " El pago con fecha anterior a hoy cuenta como ya pagado y no se registra ni se contabiliza." : ` Los ${paid} pagos con fecha anterior a hoy cuentan como ya pagados y no se registran ni se contabilizan.`) : ""} Se apaga sola después del último pago y aparece en todo lo que muestra pagos: Recurrentes, el check-in del día de cobro, la contabilización y los informes.`,
     acknowledgeLabel:
-      "Entiendo que esta compra deja al menos un período de pago por debajo de su colchón protegido o en déficit, y la registro de todos modos.",
+      "Entiendo que la cuenta podría no poder pagarla a tiempo, y la registro de todos modos.",
     bought: "La compré",
     addLater: "La agrego yo más tarde",
     boughtToast: "Compra registrada como pago",
@@ -1939,4 +1997,5 @@ export const es = {
     depositsChangedSinceLoaded:
       "Los depósitos cambiaron desde que abriste este chequeo, así que no se guardó nada. Recarga la página para verlos como están ahora y vuelve a confirmar.",
   },
+  ai: aiEs,
 } as const satisfies Dictionary;

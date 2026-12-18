@@ -1,3 +1,4 @@
+import { aiEn } from "./ai-en";
 /** "1st", "2nd", "3rd", "11th", "21st"... */
 function ordinalEn(day: number): string {
   const tens = day % 100;
@@ -1092,6 +1093,63 @@ export const en = {
     resultsStale: "The purchase changed since this verdict - check again before recording it.",
     verdictViable: "Viable",
     verdictNotViable: "Not viable",
+    verdictFits: "Fits",
+    verdictOverPlan: "You can pay it, but it goes over the plan",
+    verdictCannotPay: "Can't pay it",
+    fitsSummary: (count: number) =>
+      count === 1
+        ? "The account can pay it on its date, and the pay period keeps its plan with it in."
+        : `The account can pay every payment on its date, and all ${count} pay periods keep their plan with them in.`,
+    overPlanSummary: (period: string, amount: string) =>
+      `You can pay it, but it goes over ${period}'s plan by ${amount}.`,
+    overPlanSources: (budgets: string | null, goals: string | null, buffer: string | null, beyond: string | null) => {
+      const parts = [
+        budgets ? `${budgets} the plan leaves for your budgets` : null,
+        goals ? `${goals} of the period's goal savings` : null,
+        buffer ? `${buffer} of your protected buffer` : null,
+        beyond ? `${beyond} more than all of those` : null,
+      ].filter((part): part is string => part !== null);
+      return parts.length === 0 ? "" : `This payment would take ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`}.`;
+    },
+    overPlanAlso: (period: string, amount: string) => `It also goes over ${period}'s plan by ${amount}.`,
+    overPlanCarryover: (amount: string) => `The plan already counts ${amount} carried over from the last period.`,
+    overPlanAccount: (account: string) =>
+      `${account}'s part of the plan is what falls short: its money is already planned for other things, and the room left is in your other accounts.`,
+    cannotPaySummary: (account: string, date: string, amount: string) =>
+      `On ${date}, ${account} would be ${amount} short: its projected balance, less everything due by then and its buffer, goes below zero.`,
+    largestAnswers: (fit: string | null, payable: string | null, account: string, payments: number) =>
+      [
+        fit !== null ? `Largest ${payments === 1 ? "payment" : "equal payment"} that fits your plan: ${fit}.` : null,
+        payable !== null ? `Largest ${payments === 1 ? "payment" : "equal payment"} ${account} can pay on every date: ${payable}.` : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    noPaymentFits: "none",
+    breakdownCash: (account: string, date: string) => `Paying it from ${account} on ${date}`,
+    breakdownBalance: "Balance today",
+    breakdownExpectedPay: "Pay expected by then",
+    breakdownCashScheduled: (count: number) => `Payments due by then (${count})`,
+    breakdownEarlier: "Earlier payments of this purchase",
+    breakdownCashLeft: "Left above the buffer",
+    breakdownCashFits: (amount: string) => `Can pay - ${amount} to spare`,
+    breakdownCashShort: (amount: string) => `Short by ${amount} on that date`,
+    acknowledgeOverPlanLabel: "I understand this goes over the plan, and I'm recording it anyway.",
+    shortfallOverPlan: (period: string, amount: string) => `${period}: goes over the plan by ${amount}.`,
+    shortfallCash: (period: string, account: string, date: string, amount: string) =>
+      `${period}: on ${date}, ${account} would be ${amount} short of paying it and keeping its buffer.`,
+    incomeUsedHeading: "Paychecks the projection used",
+    incomeUsedDescription:
+      "Each account's pay for this half of the month, learned from its recent paychecks: the newest counts most. A source with no pay in the last 2 comparable periods is not counted, income marked one-off never is, and a deposit far above the usual pay counts as the usual pay.",
+    incomeUsedFor: (half: string, account: string, amount: string) => `${account}, ${half}: ${amount}`,
+    incomeUsedHalfA: "1st-15th",
+    incomeUsedHalfB: "16th-end",
+    incomeUsedPeriod: (period: string, weight: number) => `${period} (weight ${weight})`,
+    incomeUsedNothing: "nothing received",
+    incomeUsedMoved: (from: string) => `recorded in ${from}, counted here`,
+    incomeUsedIrregular: (counted: string) => `above the usual pay, counted as ${counted}`,
+    incomeUsedCheckin: "check-in paycheck",
+    incomeStopped: (account: string, last: string) =>
+      `${account}: not counted - no pay since ${last}, so this source looks like it stopped.`,
     viableSummary: (count: number) =>
       count === 1
         ? "The pay period this lands in keeps its protected buffer and stays out of deficit with this purchase in it."
@@ -1185,7 +1243,7 @@ export const en = {
       coverage: "all" | "none" | "some" = "none",
       confirmedPeriods: string[] = [],
     ) =>
-      `${coverage === "none" ? "No payday check-in exists for these periods yet. " : coverage === "some" ? `A payday check-in is confirmed for ${confirmedPeriods.join(", ")}, but not for the other periods. ` : ""}${coverage === "none" ? "" : `For ${confirmedPeriods.join(", ")} the figures are what the check-in confirmed - the paycheck you recorded, the buffer it kept, its carryover, essentials and goal funding - so the room is the same "Available for flexible categories" the check-in shows. `}${coverage === "all" ? "Elsewhere, income is projected as" : "Income is projected as"} ${periods === null ? "the average of the comparable pay periods noted under each period" : incomeBasisEn(periods)} (same half of the month), counted in every account from the first period with income in any of them, so pay that moved from one account to another is not counted in both. If your income changed - a new job, for example - Settings' "Count history from" sets where that history starts. ${account}'s commitments are exact: every active recurring item charged to it that falls due in the period, walked forward from its own schedule - including any installment plan already recorded here, and, in the current period, what already posted as well as what is still ahead - plus whatever a confirmed payday check-in planned toward your goals for that period.${coverage === "all" ? "" : " Where no check-in is confirmed yet, an estimate stands in for that goal funding: what you would keep putting toward each goal at its current pace, marked * and spelled out below."} The buffer is the same formula the payday check-in applies per account, and the period-wide figures add every active account up.`,
+      `${coverage === "none" ? "No payday check-in exists for these periods yet. " : coverage === "some" ? `A payday check-in is confirmed for ${confirmedPeriods.join(", ")}, but not for the other periods. ` : ""}${coverage === "none" ? "" : `For ${confirmedPeriods.join(", ")} the figures are what the check-in confirmed - the paycheck you recorded, the buffer it kept, its carryover, essentials and goal funding - so the room is the same "Available for flexible categories" the check-in shows. `}${coverage === "all" ? "Elsewhere, income is projected as" : "Income is projected as"} ${periods === null ? "the average of the comparable pay periods noted under each period" : incomeBasisEn(periods)} (same half of the month), learned per account from its recent paychecks (the newest counting most), leaving out a source with no pay in the last 2 comparable periods and counting a deposit far above the usual pay as the usual pay - see "Paychecks the projection used". If your income changed - a new job, for example - Settings' "Count history from" sets where that history starts. ${account}'s commitments are exact: every active recurring item charged to it that falls due in the period, walked forward from its own schedule - including any installment plan already recorded here, and, in the current period, what already posted as well as what is still ahead - plus whatever a confirmed payday check-in planned toward your goals for that period.${coverage === "all" ? "" : " Where no check-in is confirmed yet, an estimate stands in for that goal funding: what you would keep putting toward each goal at its current pace, marked * and spelled out below."} The buffer is the same formula the payday check-in applies per account, and the period-wide figures add every active account up.`,
     projectionIncomePeriods: (periods: number) => (periods === 1 ? "income: 1 period" : `income: ${periods} periods`),
     projectionConfirmed: "confirmed check-in",
     confirmedCarryoverLine: (period: string, amount: string) =>
@@ -1221,7 +1279,7 @@ export const en = {
     recordedNote: (amount: string, frequency: string, count: number, date: string, paid: number) =>
       `Records one payment of ${amount} ${frequency}, ${count} ${count === 1 ? "time" : "times"} starting ${date}.${paid > 0 ? ` The ${paid === 1 ? "payment" : `${paid} payments`} dated before today ${paid === 1 ? "counts" : "count"} as already paid and ${paid === 1 ? "is" : "are"} not recorded or posted.` : ""} It stops on its own after the last payment and shows up everywhere a payment does - Recurring, the payday check-in, posting, reports.`,
     acknowledgeLabel:
-      "I understand this purchase leaves at least one pay period below its protected buffer or in deficit, and I'm recording it anyway.",
+      "I understand the account may not be able to pay this on time, and I'm recording it anyway.",
     bought: "I bought this",
     addLater: "I'll add it myself later",
     boughtToast: "Purchase recorded as a payment",
@@ -1961,6 +2019,7 @@ export const en = {
     depositsChangedSinceLoaded:
       "The deposits changed since you opened this check-in, so nothing was saved. Reload the page to see them as they are now, then confirm again.",
   },
+  ai: aiEn,
 };
 
 export type Dictionary = typeof en;

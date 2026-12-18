@@ -18,9 +18,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getSettings } from "@/lib/auth";
-import { CURRENCIES, CURRENCY_LABELS, formatRate } from "@/lib/currency";
+import { CURRENCIES, CURRENCY_LABELS, formatMoney, formatRate } from "@/lib/currency";
 import { appTimeZone, formatDateTimeInAppZone, toISODate } from "@/lib/date";
 import { formatDate } from "@/lib/date-format";
+import { getAiUsageSummary } from "@/lib/data/ai-usage";
 import { getAppContext } from "@/lib/data/context";
 import { getDictionary } from "@/lib/i18n";
 import { num } from "@/lib/money";
@@ -37,6 +38,8 @@ export default async function SettingsPage() {
   const dictionary = getDictionary(context.language);
   const t = dictionary.settingsPage;
   const settings = await getSettings();
+  const aiUsage = await getAiUsageSummary();
+  const ai = dictionary.ai;
   const eligibleCategories = await prisma.category.findMany({
     where: { kind: "EXPENSE", isSubscriptionDefault: false, isSavingsDefault: false },
     orderBy: { name: "asc" },
@@ -141,6 +144,43 @@ export default async function SettingsPage() {
               }
               locale={context.language}
             />
+          </CardContent>
+        </Card>
+
+        <Card data-ai-usage>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span>{ai.settingsTitle}</span>
+              <span className="figure text-sm font-normal text-muted-foreground">
+                {ai.settingsSpent(formatMoney(aiUsage.spentUsd, "USD"), formatMoney(aiUsage.capUsd, "USD", { maximumFractionDigits: 0 }))}
+              </span>
+            </CardTitle>
+            <CardDescription>{ai.settingsDescription}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {!aiUsage.enabled ? <p className="text-sm text-muted-foreground">{ai.settingsOff}</p> : null}
+            {aiUsage.enabled && !aiUsage.hasKey ? <p className="text-sm text-muted-foreground">{ai.settingsNoKey}</p> : null}
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <div
+                className="h-full rounded-full bg-foreground/70"
+                style={{ width: `${Math.min(100, aiUsage.capUsd > 0 ? (aiUsage.spentUsd / aiUsage.capUsd) * 100 : 0)}%` }}
+              />
+            </div>
+            {aiUsage.byFeature.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{ai.settingsNone}</p>
+            ) : (
+              <ul className="divide-y divide-border/70 text-sm">
+                {aiUsage.byFeature.map((entry) => (
+                  <li key={entry.feature} className="flex items-baseline justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
+                    <span className="min-w-0">
+                      {ai.features[entry.feature] ?? entry.feature}
+                      <span className="block text-badge text-muted-foreground">{ai.settingsCalls(entry.calls, entry.skipped)}</span>
+                    </span>
+                    <span className="figure shrink-0">{formatMoney(entry.costUsd, "USD", { maximumFractionDigits: 4 })}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
 

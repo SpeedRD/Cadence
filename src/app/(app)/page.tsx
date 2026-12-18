@@ -5,6 +5,7 @@ import { GoalCard } from "@/components/dashboard/goal-card";
 import { MonthlyPaceCard } from "@/components/dashboard/monthly-pace-card";
 import { NotPostingAlert } from "@/components/dashboard/not-posting-alert";
 import { PaydayCheckinCard } from "@/components/dashboard/payday-checkin-card";
+import { PeriodRecapCard } from "@/components/dashboard/period-recap-card";
 import { PeriodHero } from "@/components/dashboard/period-hero";
 import { PostingRunFailedAlert } from "@/components/dashboard/posting-run-failed-alert";
 import { UpcomingList } from "@/components/dashboard/upcoming-list";
@@ -21,6 +22,8 @@ import { getInsights } from "@/lib/data/insights";
 import { loadConfirmedRooms } from "@/lib/data/flexible-room";
 import { recommendationFor } from "@/lib/flexible-room";
 import { getMonthlyPace } from "@/lib/data/monthly";
+import { getCachedRecap } from "@/lib/data/ai-recap";
+import { aiAvailable, readBudgetConfig } from "@/lib/llm/budget";
 import { getPaydayCheckinDraft } from "@/lib/data/payday";
 import { getDictionary } from "@/lib/i18n";
 import { daysElapsedInPeriod, isAfterPaydayInPeriod, periodInfo, periodKey } from "@/lib/period";
@@ -70,6 +73,10 @@ export default async function DashboardPage() {
   // otherwise carries to the next period (D24). Budgets holding all of it
   // need no reminder.
   const recommended = recommendationFor(summary, heroRoom);
+  // C6: the closed period's recap - read from the cache on render (never
+  // paying); asked for from the client when none is cached yet.
+  const aiOn = aiAvailable(readBudgetConfig());
+  const recap = aiOn ? await getCachedRecap(context) : null;
 
   // Ordered by what the card currently is, not by what component it is. Before
   // the check-in is confirmed it is a prompt carrying the page's primary action,
@@ -161,6 +168,13 @@ export default async function DashboardPage() {
       />
       <section className="sm:hidden">{upcomingCard}</section>
       {checkinLeads ? null : checkinCard}
+      {aiOn ? (
+        <PeriodRecapCard
+          initial={recap ? { period: recap.facts.period, lines: recap.recap.lines } : null}
+          ask={!recap}
+          locale={context.language}
+        />
+      ) : null}
 
       <MonthlyPaceCard
         data={monthlyPace}

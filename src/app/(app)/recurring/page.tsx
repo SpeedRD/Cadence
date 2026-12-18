@@ -1,3 +1,5 @@
+import { OutlookForecastNote, SubscriptionReviewCard } from "@/components/recurring/ai-cards";
+import { aiAvailable, readBudgetConfig } from "@/lib/llm/budget";
 import { CalendarRange, Calculator, PiggyBank, Plus, Repeat, Sparkles } from "lucide-react";
 import Link from "next/link";
 
@@ -75,6 +77,7 @@ export default async function RecurringPage() {
   );
   const activeFromAfford = data.fromAfford.filter((row) => row.active).length;
 
+  const aiOn = aiAvailable(readBudgetConfig());
   return (
     <div className="space-y-5">
       <PageHeader
@@ -126,10 +129,13 @@ export default async function RecurringPage() {
             <CardDescription>{t.outlookDescription}</CardDescription>
           </CardHeader>
           <CardContent>
+            {aiOn ? <OutlookForecastNote locale={context.language} /> : null}
             <PeriodOutlookView periods={outlook} locale={context.language} />
           </CardContent>
         </Card>
       ) : null}
+
+      {aiOn ? <SubscriptionReviewCard locale={context.language} /> : null}
 
       {/* Patterns in the organic ledger that look like an untracked bill
           (src/lib/recurring-detection.ts), scanned on every load of this

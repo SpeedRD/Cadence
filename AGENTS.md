@@ -131,3 +131,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   `xcrun simctl io <udid> screenshot <file>.png` and end each WebDriver
   session (DELETE), because a new one is refused while the old one is paired.
   `xcrun simctl shutdown <udid>` when done.
+- Every call to Claude goes through `runStructured()` in
+  `src/lib/llm/client.ts`: the result cache, the budget gate
+  (`src/lib/llm/budget.ts`: `AI_ENABLED`, the key, the monthly cap and each
+  feature's daily cap), structured output, the guardrails
+  (`src/lib/llm/guardrails.ts`) and the `AiUsage` ledger. Never call the SDK
+  directly. The AI never computes money: give it figures Cadence computed and
+  validate every number in its text with `validateNumbers`; pass third-party
+  text through `untrusted()`/`redactSensitive()`; never write anything on the
+  AI's say-so - suggestions are applied by the owner's tap. Feature prompts and
+  validators are pure modules in `src/lib/ai/`; `scripts/ai-eval.ts` (key from
+  `.env.ai-eval` only, scratch_db only, `--cap`, hard $15) scores them against
+  the fictional ground truth in `scripts/ai-eval-fixtures.ts`.

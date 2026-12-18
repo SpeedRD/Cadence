@@ -8,7 +8,7 @@ import { formatDate, formatPeriodShort } from "@/lib/date-format";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-import type { BreakdownLine, CheckBreakdown, PeriodBreakdown } from "@/lib/afford-breakdown";
+import type { BreakdownLine, CashBreakdown, CheckBreakdown, PeriodBreakdown } from "@/lib/afford-breakdown";
 
 /** One line of the sum: the label (and a hint) on the left, the signed figure on the right. */
 function SumRow({ label, hint, figure, children }: { label: ReactNode; hint?: ReactNode; figure: ReactNode; children?: ReactNode }) {
@@ -29,7 +29,7 @@ function SumRow({ label, hint, figure, children }: { label: ReactNode; hint?: Re
 /** "− DOP 21,900.00" / "+ DOP 500.00" / "DOP 25,000.00": the sign the sum reads it with, then the amount. */
 function signed(line: BreakdownLine, currency: string): string {
   const amount = formatMoney(line.amount, currency);
-  if (line.key === "income") return amount;
+  if (line.key === "income" || (line.key === "balance" && line.sign > 0)) return amount;
   return `${line.sign < 0 ? "−" : "+"} ${amount}`;
 }
 
@@ -82,6 +82,12 @@ export function PeriodBreakdownView({
         return t.breakdownBuffer;
       case "cap":
         return t.breakdownCap;
+      case "balance":
+        return t.breakdownBalance;
+      case "expectedPay":
+        return t.breakdownExpectedPay;
+      case "earlier":
+        return t.breakdownEarlier;
     }
   };
 
@@ -183,6 +189,98 @@ export function PeriodBreakdownView({
       <p className="text-hint text-muted-foreground" data-other-check={other.check}>
         {otherLine}
       </p>
+
+      {breakdown.cash ? <CashSum cash={breakdown.cash} locale={locale} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Whether the paying account can pay on the date (A1): its balance today,
+ * the pay expected by then, the payments due by then, this purchase's
+ * earlier payments, this one and the buffer - the cash check's own lines
+ * (cashBreakdown), in the account's currency.
+ */
+function CashSum({ cash, locale }: { cash: CashBreakdown; locale: Locale }) {
+  const t = getDictionary(locale).afford;
+  const [listOpen, setListOpen] = useState(false);
+  const listId = useId();
+  const payments = cash.flows.filter((flow) => flow.kind === "payment");
+  const label = (line: BreakdownLine): string => {
+    switch (line.key) {
+      case "balance":
+        return t.breakdownBalance;
+      case "expectedPay":
+        return t.breakdownExpectedPay;
+      case "scheduled":
+        return t.breakdownCashScheduled(payments.length);
+      case "earlier":
+        return t.breakdownEarlier;
+      case "purchase":
+        return t.breakdownPurchase;
+      case "buffer":
+        return t.breakdownBuffer;
+      default:
+        return "";
+    }
+  };
+  return (
+    <div className="space-y-2 border-t border-border/70 pt-3" data-cash-check data-passes={cash.passes}>
+      <p className="text-badge text-muted-foreground">{t.breakdownCash(cash.accountName, formatDate(cash.date, locale))}</p>
+      <dl className="space-y-1.5">
+        {cash.lines.map((line) =>
+          line.key === "scheduled" && payments.length > 0 ? (
+            <SumRow
+              key={line.key}
+              label={
+                <button
+                  type="button"
+                  className="-my-1 inline-flex items-center gap-1 rounded-sm py-1 text-left underline decoration-dotted underline-offset-4 hover:text-foreground max-sm:min-h-11"
+                  aria-expanded={listOpen}
+                  aria-controls={listId}
+                  onClick={() => setListOpen((open) => !open)}
+                >
+                  {label(line)}
+                  <ChevronDown aria-hidden className={cn("size-3.5 shrink-0 transition-transform", listOpen && "rotate-180")} />
+                  <span className="sr-only">{listOpen ? t.breakdownScheduledHide : t.breakdownScheduledShow}</span>
+                </button>
+              }
+              figure={signed(line, cash.currency)}
+            >
+              {listOpen ? (
+                <ul id={listId} className="mt-1.5 space-y-1 border-l-2 border-border/70 pl-3">
+                  {payments.map((flow, index) => (
+                    <li key={`${flow.name}-${index}`} className="flex items-baseline justify-between gap-3 text-hint text-muted-foreground">
+                      <span className="min-w-0">
+                        <span className="text-foreground">{flow.name}</span> · {formatDate(flow.date, locale)}
+                      </span>
+                      <span className="figure shrink-0">{formatMoney(-flow.amount, cash.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </SumRow>
+          ) : (
+            <SumRow key={line.key} label={label(line)} figure={signed(line, cash.currency)} />
+          ),
+        )}
+        <div className="border-t border-border/70 pt-2">
+          <div className="flex items-start justify-between gap-3">
+            <dt className="min-w-0 text-sm font-medium">{t.breakdownCashLeft}</dt>
+            <dd className={cn("figure shrink-0 text-right text-sm", cash.passes ? "text-[var(--good)]" : "text-[var(--critical)]")}>
+              {formatMoney(cash.left, cash.currency)}
+            </dd>
+          </div>
+          <p
+            className={cn("mt-1 text-right text-sm font-medium", cash.passes ? "text-[var(--good)]" : "text-[var(--critical)]")}
+            data-cash-result
+          >
+            {cash.passes
+              ? t.breakdownCashFits(formatMoney(cash.left, cash.currency))
+              : t.breakdownCashShort(formatMoney(cash.shortfall, cash.currency))}
+          </p>
+        </div>
+      </dl>
     </div>
   );
 }

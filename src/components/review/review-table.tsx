@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { Option } from "@/components/form/selects";
 import { ReviewEditDialog } from "@/components/review/review-edit-dialog";
+import { useCategorySuggestions } from "@/components/ai/ai-suggestion";
 import { initialPicks, ReviewCard, ReviewRow } from "@/components/review/review-row";
 import {
   Table,
@@ -37,9 +38,18 @@ export function ReviewTable({
   // The reviewer's account/category picks, shared by the table row and the
   // phone card so a pick survives a rotation across the breakpoint.
   const [picks, setPicks] = useState<Record<string, { accountId: string; categoryId: string }>>({});
+  // C5: an AI category suggestion for each pending row that arrived with no
+  // category - shown under the picker, applied only by its Apply button.
+  const aiSuggestions = useCategorySuggestions(
+    rows
+      .filter((row) => row.status === "PENDING" && !row.suggestedCategoryId)
+      .map((row) => ({ id: row.id, description: row.rawDescription, amount: row.amount, currency: row.currency })),
+  );
   const picksFor = (row: StagedRow) => {
     const current = picks[row.id] ?? initialPicks(row);
+    const suggestion = aiSuggestions[row.id];
     return {
+      aiSuggestion: suggestion && categories.some((category) => category.id === suggestion.categoryId) ? suggestion : undefined,
       postedMatch: postedMatches[row.id]?.[current.accountId] ?? null,
       accountId: current.accountId,
       categoryId: current.categoryId,

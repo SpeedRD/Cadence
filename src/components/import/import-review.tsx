@@ -1,5 +1,7 @@
 "use client";
 
+import { CategorySuggestionChip, useCategorySuggestions } from "@/components/ai/ai-suggestion";
+
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
@@ -604,6 +606,18 @@ function UnknownRowsPanel({
   const t = dictionary.transactions;
   const common = dictionary.common;
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // C5: an AI category suggestion per unknown row, applied by its own button
+  // (or "Apply all"), never silently.
+  const aiSuggestions = useCategorySuggestions(
+    rowIndexes
+      .filter((index) => rows[index]?.note && rows[index].type !== "INCOME")
+      .map((index) => ({ id: String(index), description: rows[index].note ?? "", amount: rows[index].amount, currency })),
+  );
+  const usableAi = rowIndexes.flatMap((index) => {
+    const suggestion = aiSuggestions[String(index)];
+    return suggestion && categories.some((category) => category.id === suggestion.categoryId) ? [{ index, suggestion }] : [];
+  });
+  const pendingAi = usableAi.filter(({ index, suggestion }) => decisions[index] !== suggestion.categoryId);
 
   const allSelected = rowIndexes.length > 0 && rowIndexes.every((index) => selected.has(index));
 
@@ -667,6 +681,19 @@ function UnknownRowsPanel({
             </Button>
           </>
         ) : null}
+        {pendingAi.length > 1 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="ml-auto"
+            onClick={() => {
+              for (const { index, suggestion } of pendingAi) onDecideAction([index], suggestion.categoryId);
+            }}
+          >
+            {dictionary.ai.applyAll} ({pendingAi.length})
+          </Button>
+        ) : null}
       </div>
 
       <div className="overflow-x-auto rounded-md border border-border/50">
@@ -704,6 +731,15 @@ function UnknownRowsPanel({
                       : decision === EXPLICIT_NO_CATEGORY
                         ? t.appliedUncategorized
                         : (categories.find((category) => category.id === decision)?.name ?? "-")}
+                    {aiSuggestions[String(index)] && categories.some((category) => category.id === aiSuggestions[String(index)].categoryId) ? (
+                      <CategorySuggestionChip
+                        className="mt-1"
+                        suggestion={aiSuggestions[String(index)]}
+                        applied={decision === aiSuggestions[String(index)].categoryId}
+                        onApply={() => onDecideAction([index], aiSuggestions[String(index)].categoryId)}
+                        locale={locale}
+                      />
+                    ) : null}
                   </TableCell>
                 </TableRow>
               );

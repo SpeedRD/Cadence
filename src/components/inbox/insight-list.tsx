@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { AiLabel } from "@/components/ai/ai-suggestion";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/currency";
 import { fromISODate } from "@/lib/date";
@@ -14,26 +15,40 @@ import type { Insight, InsightEvidence, InsightSource } from "@/lib/insights";
 import { cn } from "@/lib/utils";
 import { dismissInsightAction } from "@/server/actions/insights";
 
-type InboxDictionary = ReturnType<typeof getDictionary>["inbox"];
+type AppDictionary = ReturnType<typeof getDictionary>;
 
 /** Which surface each source's link opens, in the Inbox's words. */
-const OPEN_LABEL: Record<InsightSource, (t: InboxDictionary) => string> = {
-  not_posting: (t) => t.openRecurring,
-  posting_run_failed: (t) => t.openRecurringPage,
-  afford_viability: (t) => t.openFromAfford,
-  recurring_suggestion: (t) => t.openSuggestion,
-  goal_behind: (t) => t.openGoal,
-  goal_forecast_risk: (t) => t.openGoal,
+const OPEN_LABEL: Record<InsightSource, (d: AppDictionary) => string> = {
+  not_posting: (d) => d.inbox.openRecurring,
+  posting_run_failed: (d) => d.inbox.openRecurringPage,
+  afford_viability: (d) => d.inbox.openFromAfford,
+  recurring_suggestion: (d) => d.inbox.openSuggestion,
+  goal_behind: (d) => d.inbox.openGoal,
+  goal_forecast_risk: (d) => d.inbox.openGoal,
+  spending_pace: (d) => d.ai.signals.openBudgets,
+  price_change: (d) => d.inbox.openRecurring,
+  duplicate_charge: (d) => d.ai.signals.openTransactions,
+  unusual_charge: (d) => d.ai.signals.openTransactions,
+  missed_charge: (d) => d.inbox.openRecurring,
+  fx_cost: (d) => d.ai.signals.openConverter,
+  uncategorized: (d) => d.ai.signals.openTransactions,
 };
 
 /** Where the insight came from - the surface it still appears on (the goal forecast has no other: Afford's projection computes it for the Inbox alone). */
-const SOURCE_LABEL: Record<InsightSource, (t: InboxDictionary) => string> = {
-  not_posting: (t) => t.sourceNotPosting,
-  posting_run_failed: (t) => t.sourceNotPosting,
-  afford_viability: (t) => t.sourceAffordViability,
-  recurring_suggestion: (t) => t.sourceRecurringSuggestion,
-  goal_behind: (t) => t.sourceGoalBehind,
-  goal_forecast_risk: (t) => t.sourceGoalForecast,
+const SOURCE_LABEL: Record<InsightSource, (d: AppDictionary) => string> = {
+  not_posting: (d) => d.inbox.sourceNotPosting,
+  posting_run_failed: (d) => d.inbox.sourceNotPosting,
+  afford_viability: (d) => d.inbox.sourceAffordViability,
+  recurring_suggestion: (d) => d.inbox.sourceRecurringSuggestion,
+  goal_behind: (d) => d.inbox.sourceGoalBehind,
+  goal_forecast_risk: (d) => d.inbox.sourceGoalForecast,
+  spending_pace: (d) => d.ai.signals.sourceSignals,
+  price_change: (d) => d.ai.signals.sourceSignals,
+  duplicate_charge: (d) => d.ai.signals.sourceSignals,
+  unusual_charge: (d) => d.ai.signals.sourceSignals,
+  missed_charge: (d) => d.ai.signals.sourceSignals,
+  fx_cost: (d) => d.ai.signals.sourceSignals,
+  uncategorized: (d) => d.ai.signals.sourceSignals,
 };
 
 function formatEvidence(evidence: InsightEvidence, locale: Locale): string {
@@ -56,8 +71,18 @@ function formatEvidence(evidence: InsightEvidence, locale: Locale): string {
  * action's revalidation lands - the same shape as the Recurring page's
  * suggestion rows.
  */
-export function InsightList({ insights, locale }: { insights: Insight[]; locale: Locale }) {
-  const t = getDictionary(locale).inbox;
+export function InsightList({
+  insights,
+  locale,
+  wording = {},
+}: {
+  insights: Insight[];
+  locale: Locale;
+  /** C4: the AI's plainer title and one-line explanation per insight id, when the daily wording covers it. */
+  wording?: Record<string, { title: string; body: string }>;
+}) {
+  const dictionary = getDictionary(locale);
+  const t = dictionary.inbox;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -103,8 +128,13 @@ export function InsightList({ insights, locale }: { insights: Insight[]; locale:
                     insight.severity === "critical" ? "bg-[var(--critical)]" : "bg-[var(--warning)]",
                   )}
                 />
-                <span className="truncate max-sm:break-words max-sm:whitespace-normal">{insight.title}</span>
+                <span className="truncate max-sm:break-words max-sm:whitespace-normal">{wording[insight.id]?.title ?? insight.title}</span>
               </p>
+              {wording[insight.id] ? (
+                <p className="text-sm text-muted-foreground" data-insight-ai>
+                  {wording[insight.id].body} <AiLabel locale={locale} className="align-middle" />
+                </p>
+              ) : null}
               <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-hint text-muted-foreground max-sm:grid max-sm:grid-cols-[auto_1fr] max-sm:gap-x-2">
                 {insight.evidence.map((evidence, index) => (
                   <div key={`${evidence.label}-${index}`} className="flex gap-1 max-sm:contents">
@@ -120,12 +150,12 @@ export function InsightList({ insights, locale }: { insights: Insight[]; locale:
                   {insight.hint}
                 </p>
               ) : null}
-              <p className="text-hint text-muted-foreground">{SOURCE_LABEL[insight.source](t)}</p>
+              <p className="text-hint text-muted-foreground">{SOURCE_LABEL[insight.source](dictionary)}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1 max-sm:flex-wrap">
               <Button asChild variant="outline" size="xs" className="max-sm:relative max-sm:h-11">
                 <Link href={insight.actionHref}>
-                  {OPEN_LABEL[insight.source](t)}
+                  {OPEN_LABEL[insight.source](dictionary)}
                   <ArrowUpRight />
                 </Link>
               </Button>

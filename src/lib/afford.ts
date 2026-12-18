@@ -43,6 +43,7 @@ import type { GoalFundingDraw } from "@/lib/payday";
 import { daysRemainingInPeriod, periodForDate, type PeriodInfo } from "@/lib/period";
 import { advanceDate } from "@/lib/recurring";
 import { periodBreakdown, type PeriodBreakdown } from "@/lib/afford-breakdown";
+import type { AccountIncomeProjection } from "@/lib/income-pattern";
 
 import type { RecurringFrequency } from "@/generated/prisma/enums";
 
@@ -154,6 +155,199 @@ export interface ScheduledPayment {
   fromAfford?: boolean;
 }
 
+/**
+ * The paying account's money over the plan's dates, for the cash check (A1):
+ * its ledger balance today and every flow expected between today and the
+ * last payment - the pay each period is projected to bring it (on that
+ * period's payday, less what of it already arrived) and every scheduled
+ * charge still to leave it (outstandingCharge: posted ones are already in
+ * the balance). Amounts in the account's currency, positive in, negative
+ * out. Built by evaluateAffordRequest (src/lib/data/afford.ts); a verdict
+ * built without one has no cash check, and its outcome is the plan's alone.
+ */
+export interface CashFlow {
+  date: Date;
+  amount: number;
+  kind: "income" | "payment";
+  name: string | null;
+}
+
+export interface CashPlan {
+  accountId: string;
+  currency: string;
+  /** The ledger balance today (getAccountBalances), in the account's currency. */
+  balance: number;
+  flows: CashFlow[];
+  /** The buffer kept on the account in each period, by period key (PeriodProjection.account.buffer); absent reads as 0. */
+  bufferByPeriod: Record<string, number>;
+}
+
+/**
+ * Can the account pay a period's payments on their dates (A1)? The tightest
+ * point of the period: at the payment whose date leaves least, the balance
+ * today plus the pay expected by then, less the charges due by then, less
+ * this purchase's payments up to and including it, less the account's buffer.
+ * In the account's currency.
+ */
+export interface CashCheck {
+  /** The payment date the figures are taken at. */
+  date: Date;
+  balance: number;
+  /** Pay expected to land after today and on or before `date`. */
+  expectedPay: number;
+  /** Scheduled charges still to leave the account on or before `date`. */
+  payments: number;
+  /** This purchase's earlier payments (before this one), in any period. */
+  earlier: number;
+  /** This payment (and any other of the purchase on the same date). */
+  installment: number;
+  buffer: number;
+  /** balance + expectedPay - payments - earlier - installment - buffer. */
+  left: number;
+  passes: boolean;
+  shortfall: number;
+  /** The flows behind `expectedPay` and `payments`, in date order. */
+  flows: CashFlow[];
+}
+
+/**
+ * One payment period's outcome (A1):
+ *   fits         the account can pay it and it fits the period's plan
+ *   over_plan    the account can pay it, but it goes over the plan (K4's
+ *                room, or the paying account's part of it) by `overPlan`
+ *   cannot_pay   the account's projected balance on a payment date, less
+ *                everything due by then and its buffer, goes negative
+ */
+export type AffordOutcome = "fits" | "over_plan" | "cannot_pay";
+
+/** Worst first: an outcome ranks above every one after it. */
+const OUTCOME_RANK: Record<AffordOutcome, number> = { fits: 0, over_plan: 1, cannot_pay: 2 };
+
+export function worseOutcome(a: AffordOutcome, b: AffordOutcome): AffordOutcome {
+  return OUTCOME_RANK[a] >= OUTCOME_RANK[b] ? a : b;
+}
+
+/**
+ * Where the payment's money comes from in the period's plan, in the display
+ * currency: first the room left for the flexible budgets, then - for what
+ * goes over it - the period's goal money, then its buffer; `beyond` is what
+ * not even those hold. Taken in that order; every part 0 or more, and they
+ * add up to the payment.
+ */
+export interface PlanSources {
+  budgets: number;
+  goals: number;
+  buffer: number;
+  beyond: number;
+}
+
+/** How far a period goes over its plan, and what the plan check says it is made of. */
+export interface OverPlan {
+  /** The larger of the two plan checks' shortfalls, in the display currency. */
+  amount: number;
+  currency: string;
+  /** Which plan check is short by `amount`: the whole period's room, or the paying account's part of it. */
+  check: "flexible" | "account";
+  /** The period's carryover, counted in the room (display currency; 0 for a projected period). */
+  carryover: number;
+  sources: PlanSources;
+}
+
+/** Splits `payment` over the plan's room, goal money and buffer (PlanSources). */
+export function planSources(payment: number, room: number, goals: number, buffer: number): PlanSources {
+  let rest = round2(Math.max(0, payment));
+  const budgets = round2(Math.min(rest, Math.max(0, room)));
+  rest = round2(rest - budgets);
+  const fromGoals = round2(Math.min(rest, Math.max(0, goals)));
+  rest = round2(rest - fromGoals);
+  const fromBuffer = round2(Math.min(rest, Math.max(0, buffer)));
+  rest = round2(rest - fromBuffer);
+  return { budgets, goals: fromGoals, buffer: fromBuffer, beyond: rest };
+}
+
+/**
+ * The cash check of every period the installments touch, keyed by period
+ * key: at each payment date, the balance path described on CashCheck;
+ * each period keeps its tightest payment. Installment amounts are in
+ * `currency` and converted to the account's.
+ */
+export function cashChecks(
+  plan: CashPlan,
+  installments: readonly Installment[],
+  currency: string,
+  rates: RateTable,
+): Map<string, CashCheck> {
+  const result = new Map<string, CashCheck>();
+  const sorted = [...installments].sort((a, b) => a.date.getTime() - b.date.getTime() || a.index - b.index);
+  const flows = [...plan.flows].sort((a, b) => a.date.getTime() - b.date.getTime());
+  let paid = 0;
+  for (let i = 0; i < sorted.length; i += 1) {
+    const installment = sorted[i];
+    const day = installment.date.getTime();
+    // Payments of the purchase on the same day are taken together.
+    let sameDay = round2(convert(installment.amount, currency, plan.currency, rates));
+    while (i + 1 < sorted.length && sorted[i + 1].date.getTime() === day) {
+      i += 1;
+      sameDay = round2(sameDay + convert(sorted[i].amount, currency, plan.currency, rates));
+    }
+    const upTo = flows.filter((flow) => flow.date.getTime() <= day);
+    const expectedPay = round2(upTo.filter((flow) => flow.amount > 0).reduce((sum, flow) => sum + flow.amount, 0));
+    const payments = round2(-upTo.filter((flow) => flow.amount < 0).reduce((sum, flow) => sum + flow.amount, 0));
+    const buffer = round2(plan.bufferByPeriod[installment.periodKey] ?? 0);
+    const left = round2(plan.balance + expectedPay - payments - paid - sameDay - buffer);
+    const check: CashCheck = {
+      date: installment.date,
+      balance: round2(plan.balance),
+      expectedPay,
+      payments,
+      earlier: round2(paid),
+      installment: sameDay,
+      buffer,
+      left,
+      passes: left >= 0,
+      shortfall: left < 0 ? round2(-left) : 0,
+      flows: upTo,
+    };
+    const current = result.get(installment.periodKey);
+    if (!current || check.left < current.left) result.set(installment.periodKey, check);
+    paid = round2(paid + sameDay);
+  }
+  return result;
+}
+
+/**
+ * The largest equal payment, in `currency`, the account can pay on every
+ * date (cashChecks passes everywhere): at the k-th payment the room is
+ * balance + pay - charges - buffer, shared by the k payments up to it.
+ */
+export function largestPayablePayment(
+  plan: CashPlan,
+  installments: readonly Installment[],
+  currency: string,
+  rates: RateTable,
+): number {
+  if (installments.length === 0) return 0;
+  const flows = [...plan.flows].sort((a, b) => a.date.getTime() - b.date.getTime());
+  let limit = Infinity;
+  for (const installment of installments) {
+    const day = installment.date.getTime();
+    const count = installments.filter((other) => other.date.getTime() <= day).length;
+    const base =
+      plan.balance +
+      flows.filter((flow) => flow.date.getTime() <= day).reduce((sum, flow) => sum + flow.amount, 0) -
+      (plan.bufferByPeriod[installment.periodKey] ?? 0);
+    limit = Math.min(limit, convert(base / count, plan.currency, currency, rates));
+  }
+  if (!(limit > 0) || !Number.isFinite(limit)) return 0;
+  const fits = (amount: number) =>
+    [...cashChecks(plan, installments.map((installment) => ({ ...installment, amount })), currency, rates).values()].every(
+      (check) => check.passes,
+    );
+  let amount = Math.floor(limit * 100 + 1e-6) / 100;
+  for (let guard = 0; amount > 0 && !fits(amount) && guard < 10_000; guard += 1) amount = round2(amount - 0.01);
+  return Math.max(0, amount);
+}
+
 export interface EstimatedGoalFunding {
   goalId: string;
   name: string;
@@ -247,12 +441,19 @@ export interface PeriodProjection {
      */
     basis: "average" | "none" | "confirmed";
     /**
-     * How many comparable periods `income` is the average of: the divisor,
-     * counted from the oldest period with income in any account (see
-     * incomeHistoryDepth in src/lib/data/afford.ts), so it is the same for
-     * every account in one period. 0 when no account has any income history.
+     * How many comparable periods `income` is the average of: this account's
+     * own, from its oldest paying period in the walk to the newest
+     * (incomeProjection.periods). 0 when it has no regular pay in this half.
      */
     incomePeriods: number;
+    /**
+     * How `income` was learned from this account's paychecks
+     * (src/lib/income-pattern.ts): which periods and deposits it read, with
+     * what weight, which it moved back or counted at the usual pay, or that
+     * the source stopped. Absent for a confirmed period (its income is the
+     * check-in's) and on a hand-built projection.
+     */
+    incomeProjection?: AccountIncomeProjection;
     /**
      * The part of `committed` that is only an estimate: this account's share
      * of every dated goal's current pace, for a period with no confirmed
@@ -266,6 +467,15 @@ export interface PeriodProjection {
      * kept on it (K4). Absent reads as 0.
      */
     oneOffIncome?: number;
+    /**
+     * For a period whose check-in is confirmed, this account's share of the
+     * plan's carryover and reconciliation cap (flexible.carryover / cap), in
+     * its own currency, shared by its part of the period's income - the same
+     * rule as `essentialFixed` - so the account's plan check counts them the
+     * way the all-accounts check does (A1). Absent reads as 0.
+     */
+    carryover?: number;
+    cap?: number;
   };
   /** The whole period across every active account, in the display currency. */
   flexible: {
@@ -352,6 +562,10 @@ export interface AccountCheck {
   income: number;
   /** PeriodProjection.account.oneOffIncome; 0 when none. */
   oneOffIncome: number;
+  /** This account's share of the confirmed plan's carryover - see PeriodProjection.account.carryover; 0 for a projected period. */
+  carryover: number;
+  /** ... and of its reconciliation cap; 0 for a projected period. */
+  cap: number;
   committed: number;
   buffer: number;
   /** This account's share of the period's essential fixed spending - see PeriodProjection.account.essentialFixed. */
@@ -361,7 +575,7 @@ export interface AccountCheck {
   incomePeriods: number;
   /** The estimated part of `committed` - see PeriodProjection.account.estimatedGoalFunding. */
   estimatedGoalFunding: number;
-  /** income + oneOffIncome - committed - essentialFixed - buffer: the room above the buffer before this purchase. */
+  /** income + oneOffIncome + carryover - committed - essentialFixed - buffer - cap: the account's part of the plan's room before this purchase. */
   headroomBefore: number;
   /** This purchase's installment(s) due in the period, in the account's currency. */
   installment: number;
@@ -417,8 +631,22 @@ export interface PeriodVerdict {
   historyPeriods: number;
   /** PeriodProjection.scheduled as projected: the charges behind both checks' `committed`. */
   scheduled: ScheduledPayment[];
+  /**
+   * How each active account's income was learned for the period (A2), for
+   * "Paychecks the projection used": one entry per account the projection
+   * carried (PeriodProjection.accounts, else the paying one). `projection`
+   * is absent for a confirmed period.
+   */
+  incomeSources: { accountId: string; name: string; currency: string; income: number; projection?: AccountIncomeProjection }[];
+  /** Both plan checks pass (the account's part of the plan and the whole period's room). */
   passes: boolean;
-  /** The period's two checks as a short sum (src/lib/afford-breakdown.ts), the deciding one first. */
+  /** Whether the account can pay the period's payments on their dates (A1); null when the verdict was built without a CashPlan. */
+  cash: CashCheck | null;
+  /** cannot_pay when the cash check fails, else over_plan when a plan check fails, else fits. */
+  outcome: AffordOutcome;
+  /** For a period that goes over its plan: by how much, and what the payment takes from. Null when the plan holds. */
+  overPlan: OverPlan | null;
+  /** The period's checks as short sums (src/lib/afford-breakdown.ts), the deciding one first. */
   breakdown: PeriodBreakdown;
 }
 
@@ -434,7 +662,10 @@ export function checkInCoverage(periods: ReadonlyArray<{ confirmed: boolean }>):
 }
 
 export interface AffordVerdict {
+  /** Every period fits (outcome "fits"). */
   viable: boolean;
+  /** The worst period outcome: cannot_pay over over_plan over fits. */
+  outcome: AffordOutcome;
   /** The purchase's currency, which every installment amount is in. */
   currency: string;
   /** The installments the periods below judge: the ones still ahead, plus - when the user chose to post the past ones - those dated before today in today's period. */
@@ -443,7 +674,7 @@ export interface AffordVerdict {
   paidInstallments: Installment[];
   /** One per affected period, earliest first. */
   periods: PeriodVerdict[];
-  /** The periods that fail either check, earliest first. */
+  /** The periods that do not fit (either plan check fails, or the cash check), earliest first. */
   failing: PeriodVerdict[];
   /**
    * The verdict in plain words (summarizeAfford): what is left to spend
@@ -497,11 +728,25 @@ export function roomFromProjection(projection: PeriodProjection): FlexibleRoom {
   });
 }
 
-/** An account's room above its buffer in a period before any purchase (AccountCheck.headroomBefore): income + one-off income - committed - essentialFixed - buffer. */
+/**
+ * An account's part of the period's plan before any purchase
+ * (AccountCheck.headroomBefore): income + one-off income + its share of the
+ * carryover - committed - essentialFixed - buffer - its share of the cap.
+ * The carryover and cap shares are 0 for a projected period, as they are in
+ * the all-accounts check (roomFromProjection).
+ */
 export function accountHeadroom(
-  account: Pick<PeriodProjection["account"], "income" | "committed" | "essentialFixed" | "buffer" | "oneOffIncome">,
+  account: Pick<PeriodProjection["account"], "income" | "committed" | "essentialFixed" | "buffer" | "oneOffIncome" | "carryover" | "cap">,
 ): number {
-  return round2(account.income + (account.oneOffIncome ?? 0) - account.committed - account.essentialFixed - account.buffer);
+  return round2(
+    account.income +
+      (account.oneOffIncome ?? 0) +
+      (account.carryover ?? 0) -
+      account.committed -
+      account.essentialFixed -
+      account.buffer -
+      Math.max(0, account.cap ?? 0),
+  );
 }
 
 /**
@@ -517,10 +762,13 @@ export function evaluateAffordability(input: {
   rates: RateTable;
   /** Installments dated before today the caller set aside, carried on the verdict for the schedule; judged nowhere. */
   paidInstallments?: Installment[];
+  /** The paying account's balance and flows for the cash check; absent, no cash check runs and the plan alone decides. */
+  cash?: CashPlan;
 }): AffordVerdict {
-  const { installments, currency, projections, rates, paidInstallments = [] } = input;
+  const { installments, currency, projections, rates, paidInstallments = [], cash: cashPlan } = input;
   const totals = installmentTotalsByPeriod(installments);
   const keys = [...totals.keys()].sort();
+  const cash = cashPlan ? cashChecks(cashPlan, installments, currency, rates) : new Map<string, CashCheck>();
 
   const periods: PeriodVerdict[] = keys.map((key): Omit<PeriodVerdict, "breakdown"> => {
     const projection = projections.get(key);
@@ -539,6 +787,8 @@ export function evaluateAffordability(input: {
       currency: projection.account.currency,
       income: projection.account.income,
       oneOffIncome: projection.account.oneOffIncome ?? 0,
+      carryover: projection.account.carryover ?? 0,
+      cap: Math.max(0, projection.account.cap ?? 0),
       committed: projection.account.committed,
       buffer: projection.account.buffer,
       essentialFixed: projection.account.essentialFixed,
@@ -581,6 +831,42 @@ export function evaluateAffordability(input: {
       shortfall: availableAfter < 0 ? round2(-availableAfter) : 0,
     };
 
+    const periodCash = cash.get(key) ?? null;
+    const plans = account.passes && flexible.passes;
+    let overPlan: OverPlan | null = null;
+    if (!plans) {
+      const accountShort = round2(convert(account.shortfall, account.currency, flexible.currency, rates));
+      const check = flexible.shortfall >= accountShort ? "flexible" : "account";
+      const goals = projection.flexible.goalPlan ?? projection.flexible.estimatedGoalFunding;
+      overPlan = {
+        amount: Math.max(flexible.shortfall, accountShort),
+        currency: flexible.currency,
+        check,
+        carryover: flexible.carryover,
+        sources:
+          check === "flexible"
+            ? planSources(flexibleInstallment, availableBefore, goals, flexible.buffer)
+            : planSources(
+                accountInstallment,
+                headroomBefore,
+                account.estimatedGoalFunding,
+                account.buffer,
+              ),
+      };
+      if (check === "account") {
+        // The account check's sources are in the account's currency; the
+        // over-plan figures are read in the display currency.
+        const toDisplay = (amount: number) => round2(convert(amount, account.currency, flexible.currency, rates));
+        overPlan.sources = {
+          budgets: toDisplay(overPlan.sources.budgets),
+          goals: toDisplay(overPlan.sources.goals),
+          buffer: toDisplay(overPlan.sources.buffer),
+          beyond: toDisplay(overPlan.sources.beyond),
+        };
+      }
+    }
+    const outcome: AffordOutcome = periodCash && !periodCash.passes ? "cannot_pay" : plans ? "fits" : "over_plan";
+
     return {
       key,
       period: projection.period,
@@ -593,13 +879,24 @@ export function evaluateAffordability(input: {
       essentialFixedBasis: projection.essentialFixedBasis,
       historyPeriods: projection.historyPeriods,
       scheduled: projection.scheduled ?? [],
-      passes: account.passes && flexible.passes,
+      incomeSources: (projection.accounts ?? [projection.account]).map((figure) => ({
+        accountId: figure.accountId,
+        name: figure.name,
+        currency: figure.currency,
+        income: figure.income,
+        projection: figure.incomeProjection,
+      })),
+      passes: plans,
+      cash: periodCash,
+      outcome,
+      overPlan,
     };
   }).map((period) => ({ ...period, breakdown: periodBreakdown(period, rates) }));
 
-  const failing = periods.filter((period) => !period.passes);
+  const failing = periods.filter((period) => period.outcome !== "fits");
   return {
     viable: failing.length === 0,
+    outcome: periods.reduce<AffordOutcome>((worst, period) => worseOutcome(worst, period.outcome), "fits"),
     currency,
     installments,
     paidInstallments,
@@ -658,8 +955,16 @@ export interface AffordSummary {
   tightest: { period: PeriodInfo; aboveBuffer: number; currency: string } | null;
   /** Not viable: the failing period that would be short the most, and by how much (the larger of its two checks, in the display currency). */
   shortfall: { period: PeriodInfo; amount: number; currency: string } | null;
-  /** Not viable: the largest equal payment, in the purchase's currency, every period could carry (0 when none could). */
+  /** Not viable: the largest equal payment, in the purchase's currency, that fits the plan in every period (0 when none could). */
   largestFit: { amount: number; currency: string } | null;
+  /** The verdict's worst outcome (AffordVerdict.outcome). */
+  outcome: AffordOutcome;
+  /** Goes over the plan: the period over it by the most, how much, and where the payment's money would come from. */
+  overPlan: (OverPlan & { period: PeriodInfo }) | null;
+  /** Cannot pay: the first payment date the account would be short on, and by how much (the account's currency). */
+  cannotPay: { period: PeriodInfo; date: Date; amount: number; currency: string; cash: CashCheck } | null;
+  /** Not viable and a cash plan was given: the largest equal payment, in the purchase's currency, the account can pay on every date (0 when none). */
+  largestPayable: { amount: number; currency: string } | null;
 }
 
 export interface AffordSummaryInputs {
@@ -675,6 +980,8 @@ export interface AffordSummaryInputs {
   spent: { total: number; outsideBudgets: number } | null;
   /** The paying account's ledger balance today, in its own currency (getAccountBalances). */
   balance: number;
+  /** The cash plan the verdict was judged with, for largestPayable; absent leaves it null. */
+  cash?: CashPlan;
 }
 
 /**
@@ -763,7 +1070,16 @@ export function summarizeAfford(verdict: AffordVerdict, inputs: AffordSummaryInp
   }
 
   let shortfall: AffordSummary["shortfall"] = null;
+  let overPlan: AffordSummary["overPlan"] = null;
+  let cannotPay: AffordSummary["cannotPay"] = null;
+  for (const period of verdict.periods) {
+    if (period.overPlan && (!overPlan || period.overPlan.amount > overPlan.amount)) overPlan = { ...period.overPlan, period: period.period };
+    if (!cannotPay && period.cash && !period.cash.passes) {
+      cannotPay = { period: period.period, date: period.cash.date, amount: period.cash.shortfall, currency: period.account.currency, cash: period.cash };
+    }
+  }
   for (const period of verdict.failing) {
+    if (!period.overPlan) continue;
     const amount = round2(
       Math.max(
         period.flexible.shortfall,
@@ -806,5 +1122,12 @@ export function summarizeAfford(verdict: AffordVerdict, inputs: AffordSummaryInp
     tightest,
     shortfall,
     largestFit: verdict.viable ? null : { amount: largestFittingPayment(verdict, inputs.rates), currency: verdict.currency },
+    outcome: verdict.outcome,
+    overPlan,
+    cannotPay,
+    largestPayable:
+      verdict.viable || !inputs.cash
+        ? null
+        : { amount: largestPayablePayment(inputs.cash, verdict.installments, verdict.currency, inputs.rates), currency: verdict.currency },
   };
 }

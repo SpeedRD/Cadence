@@ -90,6 +90,8 @@ import {
   splitPaidInstallments,
   summarizeAfford,
   type AffordVerdict,
+  type CashFlow,
+  type CashPlan,
   type EssentialFixedBasis,
   type EstimatedGoalFunding,
   type PeriodProjection,
@@ -103,11 +105,15 @@ import { convert } from "@/lib/currency";
 import { num, round2 } from "@/lib/money";
 import { comparableHistory as historyWalk } from "@/lib/history-window";
 import { heldGoalRows } from "@/lib/goal-plan";
+import { projectAccountIncomes, recognizePaychecks, type AccountIncomeProjection, type RecognizedLine } from "@/lib/income-pattern";
 import { defaultProtectedBuffer, planGoalFunding } from "@/lib/payday";
 import {
   goalWindow,
+  incomeWindow,
   nextPeriod,
+  paydayDateFor,
   parsePeriodKey,
+  previousPeriod,
   periodClock,
   periodForDate,
   periodInfo,
@@ -116,7 +122,7 @@ import {
 } from "@/lib/period";
 import { prisma } from "@/lib/prisma";
 import { coverOccurrence } from "@/lib/earmarks";
-import { scheduleDates, whole, wholeAmount, type CommitmentOccurrence } from "@/lib/period-commitments";
+import { outstandingCharge, scheduleDates, whole, wholeAmount, type CommitmentOccurrence } from "@/lib/period-commitments";
 import { periodOutlook, type PeriodOutlook } from "@/lib/period-outlook";
 import { previewPostingFrom, type PostingPreview } from "@/lib/recurring";
 import { recurringExternalId } from "@/lib/recurring-settlement";
@@ -130,7 +136,7 @@ import { loadGoalPeriodPlans, loadGoalPlanHolds } from "@/lib/data/goal-plan";
 import { loadConfirmedRooms, type ConfirmedRoom } from "@/lib/data/flexible-room";
 import { loadOccurrenceEarmarks } from "@/lib/data/earmarks";
 import { loadCommitments } from "@/lib/data/period-commitments";
-import { loadOneOffIncome, loadPeriodIncome } from "@/lib/data/period-income";
+import { loadOneOffIncome, loadPeriodIncome, loadPeriodIncomeLines } from "@/lib/data/period-income";
 import {
   getCategorySuggestions,
   type ConfirmPaydayCheckinContext,
@@ -225,33 +231,52 @@ async function loadConfirmedOpenPeriodKeys(today: Date): Promise<Set<string>> {
   return new Set(checkins.map((checkin) => periodInfo(checkin).key));
 }
 
-/** One historical period's income per account, in the account's own currency. */
-type PeriodIncome = Map<string, number>;
-
 /**
- * The income this walk averages over: period income on the estimate basis
- * (K5, src/lib/period-income.ts) for each comparable period, kept to the
- * active accounts. A deposit counts in the period it funds - a check-in's
- * paycheck in the period the check-in planned, any other from the payday it
- * landed on - and one-off income (a gift, a sale, a refund, a bonus marked on
- * the check-in), and deposits paying back a shared expense, are left out:
- * they were received, but the next periods cannot expect them.
+ * The recognized paychecks (src/lib/income-pattern.ts) of every comparable
+ * period one income walk reads: period income on the estimate basis (K5,
+ * src/lib/period-income.ts) line by line, read over the consecutive periods
+ * from the one before the walk's oldest to the one after its newest, so a
+ * paycheck recorded in the next period's window can be moved back to the
+ * period it belongs to. A deposit counts in the period it funds - a
+ * check-in's paycheck in the period the check-in planned, any other from
+ * the payday it landed on - and one-off income (a gift, a sale, a refund, a
+ * bonus marked on the check-in), and deposits paying back a shared expense,
+ * are left out: they were received, but the next periods cannot expect them.
+ * Returns, per walked period (in the walk's order, newest first), each
+ * account's lines.
  */
-async function loadHistoryIncome(
-  periods: PeriodInfo[],
-  accounts: ActiveAccount[],
+async function loadHistoryPaychecks(
+  history: PeriodInfo[],
   context: AffordContext,
-): Promise<PeriodIncome[]> {
-  const figures = await loadPeriodIncome(periods, "estimate", context);
-  const active = new Set(accounts.map((account) => account.id));
-  return periods.map(
-    (period) =>
-      new Map(
-        [...(figures.get(period.key)?.byAccount ?? new Map<string, number>())].filter(([accountId]) =>
-          active.has(accountId),
-        ),
-      ),
+): Promise<Map<string, RecognizedLine[]>[]> {
+  if (history.length === 0) return [];
+  const oldest = history[history.length - 1];
+  const newest = history[0];
+  const span: PeriodInfo[] = [];
+  for (let cursor = periodInfo(previousPeriod(oldest)); cursor.start.getTime() <= periodInfo(nextPeriod(newest)).start.getTime(); cursor = periodInfo(nextPeriod(cursor))) {
+    span.push(cursor);
+  }
+  const lines = await loadPeriodIncomeLines(span, "estimate", context);
+  const recognized = recognizePaychecks(
+    span.map((period) => ({ key: period.key, half: period.period })),
+    lines.map((line) => ({
+      periodKey: line.periodKey,
+      accountId: line.accountId,
+      date: line.date,
+      amount: line.amount,
+      kind: line.kind,
+      transactionId: line.transactionId,
+      note: line.note,
+    })),
   );
+  return history.map((period) => {
+    const byAccount = new Map<string, RecognizedLine[]>();
+    for (const line of recognized) {
+      if (line.periodKey !== period.key) continue;
+      byAccount.set(line.accountId, [...(byAccount.get(line.accountId) ?? []), line]);
+    }
+    return byAccount;
+  });
 }
 
 /** What one evaluated period already owes: per funding account in that account's currency, and in total in the display currency. */
@@ -616,7 +641,7 @@ export async function projectPeriods(
     suggestionRefFor.set(periodInfo(ref).key, nextPeriod(nextPeriod(newest)));
   }
 
-  const incomeByHistory = new Map<string, PeriodIncome[]>();
+  const incomeByHistory = new Map<string, Map<string, RecognizedLine[]>[]>();
   const periods = refs.map(periodInfo);
   const commitmentsByPeriod = await loadCommitments(periods, context, { excludeItemId: options.excludeItemId });
   const [scheduled, essentials, goalPlans, confirmedRooms, bufferAccounts, oneOffIncome] = await Promise.all([
@@ -631,7 +656,7 @@ export async function projectPeriods(
     // the projected or confirmed pay, with no buffer, never averaged.
     loadOneOffIncome(periods, context),
     ...[...histories.entries()].map(async ([key, history]) => {
-      incomeByHistory.set(key, await loadHistoryIncome(history, accounts, context));
+      incomeByHistory.set(key, await loadHistoryPaychecks(history, context));
     }),
   ]);
 
@@ -665,8 +690,21 @@ export async function projectPeriods(
     const period = periodInfo(ref);
     const historyKey = historyKeyFor.get(period.key) as string;
     const incomes = incomeByHistory.get(historyKey) ?? [];
+    const history = histories.get(historyKey) ?? [];
     const commitments = scheduled.get(period.key);
-    const depth = incomeHistoryDepth(incomes);
+    // Each account's income for this half of the month, learned from its
+    // paychecks (src/lib/income-pattern.ts): late-recorded paychecks moved
+    // back, a stopped source dropped, an unmarked bonus counted at the usual
+    // pay, recent periods weighted more.
+    const learned: Map<string, AccountIncomeProjection> = projectAccountIncomes(
+      new Map(
+        accounts.map((account) => [
+          account.id,
+          history.map((walked, i) => ({ key: walked.key, lines: incomes[i]?.get(account.id) ?? [] })),
+        ]),
+      ),
+    );
+    const depth = Math.max(0, ...[...learned.values()].map((projection) => projection.periods.length));
     // A period whose check-in is confirmed is judged by what was confirmed
     // (K4, src/lib/data/flexible-room.ts): each account's recorded paycheck
     // and the buffer the plan kept on it, the plan's essentials, carryover
@@ -693,9 +731,9 @@ export async function projectPeriods(
           buffer: recorded?.buffer ?? 0,
         };
       }
-      const values = incomes.map((byAccount) => byAccount.get(account.id) ?? 0);
-      const income = averageOverHistory(values, depth);
-      const hasIncome = values.some((value) => value > 0);
+      const projection = learned.get(account.id)!;
+      const income = { amount: projection.amount, periods: projection.periods.length };
+      const hasIncome = projection.status === "regular";
       const buffer = defaultProtectedBuffer(income.amount, context.bufferPercent, floorFor(account));
       return { account, income, hasIncome, scheduledCommitted, buffer };
     });
@@ -708,11 +746,12 @@ export async function projectPeriods(
       convert(income.amount, account.currency, context.displayCurrency, context.rates),
     );
     const totalIncomeInDisplay = incomeInDisplay.reduce((sum, value) => sum + value, 0);
-    const essentialShareFor = (index: number, account: ActiveAccount) => {
+    const shareFor = (amount: number, index: number, account: ActiveAccount) => {
       const share =
         totalIncomeInDisplay > 0 ? incomeInDisplay[index] / totalIncomeInDisplay : account.id === chosen.id ? 1 : 0;
-      return round2(convert(essential.amount * share, context.displayCurrency, account.currency, context.rates));
+      return round2(convert(amount * share, context.displayCurrency, account.currency, context.rates));
     };
+    const essentialShareFor = (index: number, account: ActiveAccount) => shareFor(essential.amount, index, account);
 
     // The goal estimate, for a period with no confirmed check-in: each dated
     // goal's pace, drawn from the accounts by their projected headroom - what
@@ -800,6 +839,11 @@ export async function projectPeriods(
         essentialFixed: essentialShareFor(index, account),
         basis: room ? "confirmed" : hasIncome ? "average" : "none",
         incomePeriods: income.periods,
+        incomeProjection: room ? undefined : learned.get(account.id),
+        // A confirmed plan's carryover and cap, shared like its essentials
+        // (A1): the account's plan check counts them as the period's does.
+        carryover: room ? shareFor(room.carryover, index, account) : 0,
+        cap: room ? shareFor(Math.max(0, room.cap), index, account) : 0,
         estimatedGoalFunding,
         oneOffIncome: periodOneOff?.byAccount.get(account.id) ?? 0,
       };
@@ -908,17 +952,18 @@ async function loadAffordSummary(
   verdict: AffordVerdict,
   chosen: ActiveAccount,
   context: AffordContext,
+  cash: CashPlan,
+  balance: number,
 ): Promise<AffordVerdict["summary"]> {
   const period = verdict.periods[0]?.period;
   if (!period) return undefined;
   const current = period.key === periodForDate(context.today).key;
-  const [budgets, spent, balances] = await Promise.all([
+  const [budgets, spent] = await Promise.all([
     prisma.budget.findMany({
       where: { year: period.year, month: period.month, period: period.period },
       select: { categoryId: true, amount: true, currency: true },
     }),
     current ? loadBudgetSpent([period], context) : Promise.resolve(null),
-    getAccountBalances(context, { status: "ACTIVE" }),
   ]);
   const budget = periodBudgetFrom(
     budgets.map((row) => ({ categoryId: row.categoryId, amount: num(row.amount), currency: row.currency })),
@@ -930,8 +975,77 @@ async function loadAffordSummary(
     rates: context.rates,
     budget,
     spent: periodSpent ? { total: periodSpent.total, outsideBudgets: spentOutsideBudgets(periodSpent, budget) } : null,
-    balance: balances.find((account) => account.id === chosen.id)?.balance ?? 0,
+    balance,
+    cash,
   });
+}
+
+/**
+ * The paying account's money from today through `last` for the cash check
+ * (CashPlan in src/lib/afford.ts): its ledger balance today; every charge
+ * still to leave it by then (outstandingCharge over the period commitments -
+ * a backlog occurrence included, a posted one already in the balance), each
+ * on its due date; and the pay each period from today's on is projected to
+ * bring it (`projections`, the same figures the plan checks use), on that
+ * period's payday, less what of it the ledger already holds (fact income
+ * attributed to the period - a paycheck that landed early, or a check-in's).
+ * Pay whose payday is already behind today and has not arrived is not
+ * assumed to come: the check only counts money it can expect. The buffer is
+ * each period's projected buffer on the account.
+ */
+async function loadCashPlan(
+  chosen: ActiveAccount,
+  span: PeriodInfo[],
+  projections: Map<string, PeriodProjection>,
+  balance: number,
+  context: AffordContext,
+): Promise<CashPlan> {
+  const today = context.today.getTime();
+  const [commitments, received] = await Promise.all([
+    loadCommitments(span, context),
+    loadPeriodIncome(
+      span.filter((period) => incomeWindow(period).from.getTime() <= today),
+      "fact",
+      context,
+    ),
+  ]);
+  const flows: CashFlow[] = [];
+  for (const occurrences of commitments.values()) {
+    for (const occurrence of occurrences) {
+      if (occurrence.accountId !== chosen.id) continue;
+      const charge = outstandingCharge(occurrence);
+      if (charge <= 0) continue;
+      flows.push({
+        date: occurrence.dueDate,
+        amount: -round2(convert(charge, occurrence.currency, chosen.currency, context.rates)),
+        kind: "payment",
+        name: occurrence.name,
+      });
+    }
+  }
+  const bufferByPeriod: Record<string, number> = {};
+  for (const period of span) {
+    const projection = projections.get(period.key);
+    if (!projection) continue;
+    bufferByPeriod[period.key] = projection.account.buffer;
+    const payday = paydayDateFor(period);
+    if (payday.getTime() < today) continue;
+    const already = received.get(period.key)?.byAccount.get(chosen.id) ?? 0;
+    const expected = round2(Math.max(0, projection.account.income - already));
+    if (expected > 0) flows.push({ date: payday, amount: expected, kind: "income", name: null });
+  }
+  flows.sort((a, b) => a.date.getTime() - b.date.getTime());
+  return { accountId: chosen.id, currency: chosen.currency, balance: round2(balance), flows, bufferByPeriod };
+}
+
+/** Every period from today's through the one holding `last`, in order. */
+function periodsThrough(today: Date, last: Date): PeriodInfo[] {
+  const span: PeriodInfo[] = [];
+  const end = periodForDate(last).start.getTime();
+  for (let cursor = periodForDate(today); cursor.start.getTime() <= end && span.length < 1000; cursor = periodInfo(nextPeriod(cursor))) {
+    span.push(cursor);
+  }
+  return span;
 }
 
 /**
@@ -975,15 +1089,29 @@ export async function evaluateAffordRequest(
   const refs = [...new Set(upcoming.map((installment) => installment.periodKey))]
     .map((key) => parsePeriodKey(key))
     .filter((ref): ref is PeriodRef => ref !== null);
-  const projections = await projectPeriods(refs, chosen, accounts, context);
+  // The cash check walks every period up to the last payment, not only the
+  // ones holding one: pay and charges in between move the balance too.
+  const lastDate = upcoming.reduce<Date | null>((last, installment) => (!last || installment.date > last ? installment.date : last), null);
+  const span = lastDate ? periodsThrough(context.today, lastDate) : [];
+  const spanKeys = new Set(span.map((period) => period.key));
+  const projections = await projectPeriods(
+    [...span, ...refs.filter((ref) => !spanKeys.has(periodInfo(ref).key))],
+    chosen,
+    accounts,
+    context,
+  );
+  const balances = await getAccountBalances(context, { status: "ACTIVE" });
+  const balance = balances.find((account) => account.id === chosen.id)?.balance ?? 0;
+  const cash = await loadCashPlan(chosen, span, projections, balance, context);
   const verdict = evaluateAffordability({
     installments: upcoming,
     paidInstallments: paid,
     currency: input.currency,
     projections,
     rates: context.rates,
+    cash,
   });
-  verdict.summary = await loadAffordSummary(verdict, chosen, context);
+  verdict.summary = await loadAffordSummary(verdict, chosen, context, cash, balance);
   return {
     ok: true,
     verdict,

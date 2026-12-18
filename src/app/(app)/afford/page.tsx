@@ -1,4 +1,5 @@
 import { AffordCalculator } from "@/components/afford/afford-calculator";
+import { aiAvailable, readBudgetConfig } from "@/lib/llm/budget";
 import { ExploratoryBadge } from "@/components/exploratory-badge";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/stat";
@@ -32,6 +33,7 @@ export default async function AffordPage() {
         <EmptyState title={t.noAccountsTitle} description={t.noAccountsDescription} />
       ) : (
         <AffordCalculator
+          aiEnabled={aiAvailable(readBudgetConfig())}
           accounts={accounts}
           defaultCurrency={context.displayCurrency}
           today={toISODate(context.today)}

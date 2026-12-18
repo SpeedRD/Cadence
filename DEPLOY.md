@@ -97,7 +97,12 @@ In the Vercel project → Settings → Environment Variables (Production), set:
 - `APP_URL` — the canonical production origin, e.g. `https://cadence.vercel.app` or your custom domain (no trailing slash). Required for Gmail OAuth to work in production — see [PHASE2.md](./PHASE2.md).
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 - `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`
-- `ANTHROPIC_API_KEY`
+- `ANTHROPIC_API_KEY` — email parsing and the AI suggestions.
+- `AI_MONTHLY_BUDGET_USD` — optional hard monthly cap on AI spend (default `10`).
+- `AI_ENABLED` — optional; `false` turns the AI suggestions off (email parsing keeps running).
+
+The AI layer needs the `20261218120000_add_ai_usage_and_cache` migration (its
+spend ledger and result cache) applied first, like any migration below.
 
 None of these should carry a `NEXT_PUBLIC_` prefix — they're all server-only.
 

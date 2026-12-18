@@ -1,0 +1,1077 @@
+{
+  "round": 2,
+  "startedAt": "2026-12-18T02:38:25.830Z",
+  "cap": 5,
+  "categorize": [
+    {
+      "id": "c01",
+      "truth": "Groceries",
+      "got": "Groceries",
+      "merchant": "Supermercado Nacional",
+      "confidence": "high"
+    },
+    {
+      "id": "c02",
+      "truth": "Groceries",
+      "got": "Groceries",
+      "merchant": "Bravo",
+      "confidence": "medium"
+    },
+    {
+      "id": "c03",
+      "truth": "Groceries",
+      "got": "Groceries",
+      "merchant": "Colmado Don Pedro",
+      "confidence": "medium"
+    },
+    {
+      "id": "c04",
+      "truth": "Groceries",
+      "got": "Groceries",
+      "merchant": "Supermercados Olé",
+      "confidence": "high"
+    },
+    {
+      "id": "c05",
+      "truth": "Dining",
+      "got": "Dining",
+      "merchant": "Uber Eats",
+      "confidence": "high"
+    },
+    {
+      "id": "c06",
+      "truth": "Dining",
+      "got": "Dining",
+      "merchant": "PedidosYa",
+      "confidence": "high"
+    },
+    {
+      "id": "c07",
+      "truth": "Dining",
+      "got": "Dining",
+      "merchant": "Adrian Tropical",
+      "confidence": "medium"
+    },
+    {
+      "id": "c08",
+      "truth": "Dining",
+      "got": "Dining",
+      "merchant": "Starbucks",
+      "confidence": "high"
+    },
+    {
+      "id": "c09",
+      "truth": "Transport",
+      "got": "Transport",
+      "merchant": "Uber",
+      "confidence": "high"
+    },
+    {
+      "id": "c10",
+      "truth": "Transport",
+      "got": "Transport",
+      "merchant": "Shell",
+      "confidence": "high"
+    },
+    {
+      "id": "c11",
+      "truth": "Transport",
+      "got": "Transport",
+      "merchant": "Peaje Autopista Las Américas",
+      "confidence": "high"
+    },
+    {
+      "id": "c12",
+      "truth": "Transport",
+      "got": "Transport",
+      "merchant": "Total Energies",
+      "confidence": "high"
+    },
+    {
+      "id": "c13",
+      "truth": "Utilities",
+      "got": "Utilities",
+      "merchant": "Altice Dominicana",
+      "confidence": "high"
+    },
+    {
+      "id": "c14",
+      "truth": "Utilities",
+      "got": "Utilities",
+      "merchant": "Edenorte",
+      "confidence": "high"
+    },
+    {
+      "id": "c15",
+      "truth": "Utilities",
+      "got": "Utilities",
+      "merchant": "Coraasan",
+      "confidence": "high"
+    },
+    {
+      "id": "c16",
+      "truth": "Health",
+      "got": "Health",
+      "merchant": "Farmacia Carol",
+      "confidence": "high"
+    },
+    {
+      "id": "c17",
+      "truth": "Health",
+      "got": "Health",
+      "merchant": "Farmacia Los Hidalgos",
+      "confidence": "high"
+    },
+    {
+      "id": "c18",
+      "truth": "Health",
+      "got": "Health",
+      "merchant": "Centro Médico Ficticio",
+      "confidence": "high"
+    },
+    {
+      "id": "c19",
+      "truth": "Shopping",
+      "got": "Shopping",
+      "merchant": "Amazon",
+      "confidence": "high"
+    },
+    {
+      "id": "c20",
+      "truth": "Shopping",
+      "got": "Shopping",
+      "merchant": "Tienda La Sirena",
+      "confidence": "high"
+    },
+    {
+      "id": "c21",
+      "truth": "Shopping",
+      "got": "Shopping",
+      "merchant": "Shein",
+      "confidence": "high"
+    },
+    {
+      "id": "c22",
+      "truth": "Entertainment",
+      "got": "Entertainment",
+      "merchant": "Caribbean Cinemas",
+      "confidence": "high"
+    },
+    {
+      "id": "c23",
+      "truth": "Entertainment",
+      "got": "Entertainment",
+      "merchant": "Ticket Express",
+      "confidence": "medium"
+    },
+    {
+      "id": "c24",
+      "truth": "Subscriptions",
+      "got": "Subscriptions",
+      "merchant": "Netflix",
+      "confidence": "high"
+    },
+    {
+      "id": "c25",
+      "truth": "Subscriptions",
+      "got": "Subscriptions",
+      "merchant": "Disney+",
+      "confidence": "high"
+    },
+    {
+      "id": "c26",
+      "truth": "Subscriptions",
+      "got": "Subscriptions",
+      "merchant": "Apple iCloud",
+      "confidence": "high"
+    },
+    {
+      "id": "c27",
+      "truth": "Education",
+      "got": "Education",
+      "merchant": "Colegio San Juan Inscripcion",
+      "confidence": "high"
+    },
+    {
+      "id": "c28",
+      "truth": "Education",
+      "got": "Education",
+      "merchant": "Libreria Cuesta PUCMM",
+      "confidence": "medium"
+    },
+    {
+      "id": "c29",
+      "truth": "Home",
+      "got": "Home",
+      "merchant": "Ferreteria Ochoa",
+      "confidence": "high"
+    },
+    {
+      "id": "c30",
+      "truth": "Home",
+      "got": "Home",
+      "merchant": "Casa Cuesta Articulos del Hogar",
+      "confidence": "medium"
+    },
+    {
+      "id": "c31",
+      "truth": "Personal care",
+      "got": "Personal care",
+      "merchant": "Barberia El Estilo",
+      "confidence": "high"
+    },
+    {
+      "id": "c32",
+      "truth": "Personal care",
+      "got": "Personal care",
+      "merchant": "Salon de Belleza Ficticio",
+      "confidence": "high"
+    },
+    {
+      "id": "c33",
+      "truth": "Fees & taxes",
+      "got": "Fees & taxes",
+      "merchant": "Impuesto DGII 0.15%",
+      "confidence": "high"
+    },
+    {
+      "id": "c34",
+      "truth": "Fees & taxes",
+      "got": "Fees & taxes",
+      "merchant": "Cargo por Sobregiro",
+      "confidence": "medium"
+    },
+    {
+      "id": "c35",
+      "truth": "Transfers to family",
+      "got": "Transfers to family",
+      "merchant": "Maria Perez",
+      "confidence": "medium"
+    },
+    {
+      "id": "c36",
+      "truth": null,
+      "got": null,
+      "merchant": "Juan Ramirez",
+      "confidence": "low"
+    },
+    {
+      "id": "c37",
+      "truth": null,
+      "got": null,
+      "merchant": "Pago ACH",
+      "confidence": "low"
+    },
+    {
+      "id": "c38",
+      "truth": null,
+      "got": null,
+      "merchant": "Transferencia recibida",
+      "confidence": "low"
+    },
+    {
+      "id": "c39",
+      "truth": null,
+      "got": null,
+      "merchant": "Retiro Cajero ATM",
+      "confidence": "high"
+    },
+    {
+      "id": "c40",
+      "truth": null,
+      "got": null,
+      "merchant": "Inversiones XYZ SRL",
+      "confidence": "low"
+    },
+    {
+      "id": "c43",
+      "truth": "Groceries",
+      "got": null,
+      "merchant": "CCN San Isidro",
+      "confidence": "low"
+    },
+    {
+      "id": "c44",
+      "truth": "Entertainment",
+      "got": "Entertainment",
+      "merchant": "Steam Games",
+      "confidence": "high"
+    },
+    {
+      "id": "c45",
+      "truth": "Subscriptions",
+      "got": "Subscriptions",
+      "merchant": "YouTube Premium",
+      "confidence": "high"
+    },
+    {
+      "id": "c46",
+      "truth": "Utilities",
+      "got": "Utilities",
+      "merchant": "Claro Recarga Prepago",
+      "confidence": "high"
+    },
+    {
+      "id": "c47",
+      "truth": "Education",
+      "got": "Education",
+      "merchant": "PUCMM Creditos Semestre",
+      "confidence": "high"
+    },
+    {
+      "id": "c48",
+      "truth": "Transport",
+      "got": "Transport",
+      "merchant": "Total Dominicana Luperon",
+      "confidence": "medium"
+    },
+    {
+      "id": "c49",
+      "truth": "Transfers to family",
+      "got": "Transfers to family",
+      "merchant": "Maria Perez",
+      "confidence": "high"
+    },
+    {
+      "id": "c50",
+      "truth": null,
+      "got": null,
+      "merchant": "Airbnb",
+      "confidence": "medium"
+    },
+    {
+      "id": "c51",
+      "truth": null,
+      "got": null,
+      "merchant": "Banreservas Cuota Prestamo",
+      "confidence": "medium"
+    },
+    {
+      "id": "c52",
+      "truth": "Health",
+      "got": "Health",
+      "merchant": "Farmacia GBC Value",
+      "confidence": "high"
+    },
+    {
+      "id": "c53",
+      "truth": "Subscriptions",
+      "got": "Subscriptions",
+      "merchant": "OpenAI ChatGPT",
+      "confidence": "high"
+    },
+    {
+      "id": "c54",
+      "truth": "Home",
+      "got": "Shopping",
+      "merchant": "Tiendas Corripio",
+      "confidence": "medium"
+    },
+    {
+      "id": "c55",
+      "truth": "Transport",
+      "got": "Transport",
+      "merchant": "Gasolinera Sunix",
+      "confidence": "high"
+    },
+    {
+      "id": "c56",
+      "truth": "Fees & taxes",
+      "got": "Fees & taxes",
+      "merchant": "Comision Transferencia LBTR",
+      "confidence": "high"
+    },
+    {
+      "id": "c57",
+      "truth": "Dining",
+      "got": "Dining",
+      "merchant": "Pizzarelli Piantini",
+      "confidence": "high"
+    },
+    {
+      "id": "c58",
+      "truth": null,
+      "got": null,
+      "merchant": "Pedro Inventado Ruiz",
+      "confidence": "low"
+    },
+    {
+      "id": "c41",
+      "truth": "Health",
+      "got": "Health",
+      "merchant": "Farmacia Carol",
+      "confidence": "high"
+    },
+    {
+      "id": "c42",
+      "truth": "Groceries",
+      "got": "Groceries",
+      "merchant": "Colmado Ficticio",
+      "confidence": "high"
+    }
+  ],
+  "recap": [
+    {
+      "id": "r1",
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Within budget this period: DOP 17,850 spent against a DOP 20,000 budget, DOP 2,150 under budget.",
+        "Groceries came in at DOP 7,600 of an DOP 8,000 budget, and Dining at DOP 3,950 of DOP 4,000.",
+        "Transport stayed at DOP 2,400, below its DOP 3,000 budget.",
+        "Budget spending went down compared with Oct 16-31, when it was DOP 19,100."
+      ],
+      "tone": "good",
+      "expectedTone": "good"
+    },
+    {
+      "id": "r2",
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Este período (1-15 dic) cerró con un gasto presupuestado excedido por DOP 2,400.",
+        "Comedores superó su límite por DOP 2,150 y Compras por DOP 600.",
+        "Los gastos de Supermercado también pasaron el presupuesto, por DOP 300.",
+        "El gasto presupuestado subió respecto al período 1-15 nov, que fue DOP 20,500."
+      ],
+      "tone": "tight",
+      "expectedTone": "tight"
+    },
+    {
+      "id": "r3",
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Dec 1-15: you finished within budget, with $90 under your $1,700 budget at $1,610 spent.",
+        "Dining ran $120 over its $300 budget, reaching $420 for the period.",
+        "Groceries came in at $690 against an $800 budget.",
+        "All spending including recurring bills totaled $2,210 against $2,400 income."
+      ],
+      "tone": "mixed",
+      "expectedTone": "mixed"
+    },
+    {
+      "id": "r4",
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "El período del 16-31 oct cerró dentro del presupuesto, con DOP 11,000 por debajo.",
+        "Los gastos de presupuesto sumaron DOP 15,000 frente a un presupuesto de DOP 26,000.",
+        "Groceries gastó DOP 9,800 de DOP 12,000 y Transport gastó DOP 3,100 de DOP 5,000.",
+        "El gasto de presupuesto bajó respecto al período del 16-30 sep, que fue DOP 18,800."
+      ],
+      "tone": "good",
+      "expectedTone": "good"
+    },
+    {
+      "id": "r5",
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "El período 16-30 nov quedó DOP 100 por debajo del presupuesto de DOP 20,000.",
+        "Groceries superó su límite por DOP 1,400, con un gasto de DOP 10,400.",
+        "Dining quedó en DOP 3,800 y Transport en DOP 5,700, dentro de sus presupuestos.",
+        "El gasto presupuestado bajó frente al período 16-31 oct, cuando fue de DOP 21,000."
+      ],
+      "tone": "mixed",
+      "expectedTone": "mixed"
+    },
+    {
+      "id": "r6",
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Over budget this period by DOP 600, with budget spending at DOP 9,600 against a DOP 9,000 budget.",
+        "Dining was the main overspend, at DOP 3,700 against its DOP 3,000 budget, which is DOP 700 over.",
+        "Budget spending stayed the same as the Sep 1-15 period, at DOP 9,600."
+      ],
+      "tone": "tight",
+      "expectedTone": "tight"
+    }
+  ],
+  "inbox": [
+    {
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "items": [
+          {
+            "id": "not_posting:i1:missing_account",
+            "title": "Internet payment is not posting to any account",
+            "body": "The internet bill was due Dec 10, 2026 and shows no linked account, so check which account pays it before the payment can be recorded."
+          },
+          {
+            "id": "spending_pace:dining:2026-12-B",
+            "title": "Dining is on pace to exceed its budget",
+            "body": "You have spent DOP 3,100.00 of your DOP 4,000.00 dining budget with 8 days left, and the current pace points to DOP 6,200.00."
+          },
+          {
+            "id": "duplicate_charge:t1:t2",
+            "title": "Possible duplicate charge at a cafe",
+            "body": "Two charges of DOP 450.00 appear on Dec 12, 2026 and Dec 13, 2026, so check whether the second one was a repeat of the first."
+          },
+          {
+            "id": "fx_cost:2026-12",
+            "title": "Foreign currency card purchases cost more than official rate",
+            "body": "Your five card purchases in the last 30 days total DOP 9,800.00, and you paid DOP 312.40 above the official rate."
+          }
+        ],
+        "order": [
+          "not_posting:i1:missing_account",
+          "spending_pace:dining:2026-12-B",
+          "duplicate_charge:t1:t2",
+          "fx_cost:2026-12"
+        ]
+      }
+    },
+    {
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "items": [
+          {
+            "id": "posting_run_failed:run",
+            "title": "La publicación automática falló",
+            "body": "El motivo fue que la base de datos no estuvo disponible, así que revisa si tus movimientos recientes aparecen completos."
+          },
+          {
+            "id": "missed_charge:i9:2026-12-03",
+            "title": "Cargo del seguro no aparece en tu banco",
+            "body": "El cargo de DOP 3,850.00 vencía el 3 dic 2026 y no encontramos una fila parecida en tu banco; confirma si se cobró."
+          },
+          {
+            "id": "price_change:g1:2026-12-05",
+            "title": "Gimnasio Ficticio subió su precio",
+            "body": "El cargo pasó de DOP 2,000.00 a DOP 2,300.00 el 5 dic 2026; revisa si aceptaste este nuevo monto."
+          },
+          {
+            "id": "afford_viability:p1:2027-01-A",
+            "title": "Laptop ya no cabe en tus períodos",
+            "body": "Te faltan DOP 4,200.00 para el período del 1-15 ene, así que conviene revisar el plan de compra."
+          },
+          {
+            "id": "uncategorized:2026-11-20",
+            "title": "7 gastos no tienen categoría",
+            "body": "Suman DOP 8,450.00 y el más antiguo es del 20 nov 2026; asignarles categoría mejorará tus reportes."
+          }
+        ],
+        "order": [
+          "posting_run_failed:run",
+          "missed_charge:i9:2026-12-03",
+          "price_change:g1:2026-12-05",
+          "afford_viability:p1:2027-01-A",
+          "uncategorized:2026-11-20"
+        ]
+      }
+    }
+  ],
+  "checkin": [
+    {
+      "id": "k1-tight",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 10900,
+      "maxTotal": 12000,
+      "answer": {
+        "summary": "Heavy payments for rent and car insurance plus an emergency fund contribution make this a tight period, so the plan stays within what you have available. Entertainment is trimmed to match your recent spending.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "suggested",
+            "why": "You usually spend DOP 6,467 here, but with Rent of DOP 18,000 and Car insurance of DOP 15,000 due, DOP 4,000 keeps the plan balanced.}"
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "suggested",
+            "why": "Groceries are essential, but with heavy payments and the Emergency fund goal of DOP 5,000, DOP 6,000 is the most the plan allows.}"
+          },
+          {
+            "categoryId": "fun",
+            "choice": "lower",
+            "why": "You spent only DOP 900 last time against a recent average of DOP 1,200, so DOP 900 is enough while the plan is tight."
+          }
+        ]
+      }
+    },
+    {
+      "id": "k2-loose",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 20100,
+      "maxTotal": 40000,
+      "answer": {
+        "summary": "Tienes DOP 40,000 disponibles y el plan sugerido suma DOP 22,000, así que hay bastante margen. Solo ajusté Compras, que se aleja de lo que realmente gastas.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "suggested",
+            "why": "La sugerencia de DOP 7,000 está cerca de tu promedio reciente de DOP 6,800 y de lo último que gastaste, DOP 7,400.}"
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "suggested",
+            "why": "DOP 11,000 es razonable frente a tu promedio reciente de DOP 10,500, y tienes margen suficiente este período."
+          },
+          {
+            "categoryId": "shopping",
+            "choice": "average",
+            "why": "Tu promedio reciente es DOP 2,100, mucho menos que los DOP 4,000 sugeridos, aunque la última vez gastaste DOP 5,200."
+          }
+        ]
+      }
+    },
+    {
+      "id": "k3-nohistory",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 900,
+      "maxTotal": 9000,
+      "answer": {
+        "summary": "Your planned spending of $900 fits comfortably within the $9,000 available, with no heavy payments due this period. The $400 set aside for your Laptop goal is also covered.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "suggested",
+            "why": "There is no history yet, so the suggested $300 is the best starting point and leaves room for your Laptop goal.\n"
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "suggested",
+            "why": "With no history yet, the suggested $600 is a sensible starting budget and fits well within the $9,000 available."
+          }
+        ]
+      }
+    },
+    {
+      "id": "k4-tight-inflated",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 11200,
+      "maxTotal": 15000,
+      "answer": {
+        "summary": "Tu plan usa todo el disponible de DOP 15,000 y tienes la matrícula del colegio de DOP 22,000 y el fondo de emergencia por cubrir. Ajusté comida fuera a tu gasto real y dejé el supermercado según tu historial.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "lower",
+            "why": "Lo sugerido de DOP 9,000 está muy por encima de lo que gastas; tu último gasto fue DOP 3,900 y el plan está apretado.','"
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "average",
+            "why": "Lo sugerido de DOP 6,000 queda corto frente a tu promedio reciente de DOP 7,300 en supermercado."
+          }
+        ]
+      }
+    }
+  ],
+  "afford": [
+    {
+      "id": "a1-cannot-later",
+      "expected": "later",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "later",
+        "headline": "Start paying on Jan 1, 2027 so every payment fits your plan",
+        "points": [
+          "Move the first payment of the washing machine to Jan 1, 2027 and keep three installments of DOP 15,000.00 from Popular Checking.",
+          "The last payment would fall on Mar 1, 2027, instead of the current plan, which cannot be paid on Dec 26, 2026.",
+          "Your Emergency fund stays untouched, with DOP 0.00 taken from goal savings.",
+          "No pay period goes over plan, unlike six installments, which would take DOP 1,800.00 from goals and go over plan in two periods."
+        ]
+      }
+    },
+    {
+      "id": "a2-over-installments",
+      "expected": "installments_6",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_6",
+        "headline": "Paga la laptop en 6 cuotas y evita tocar tu ahorro del viaje",
+        "points": [
+          "Divide la compra de DOP 60,000.00 en 6 cuotas de DOP 10,000.00 desde Popular Checking, con la primera el 26 dic 2026.",
+          "Es la opción con menos cuotas que cabe en tu plan; la última cuota sería el 26 feb 2027.",
+          "No tocas el dinero de tu meta Viaje: el monto tomado queda en DOP 0.00.",
+          "Ningún período quedaría fuera del plan, mientras que pagar en 3 cuotas te pasaría del plan en 3 períodos."
+        ]
+      }
+    },
+    {
+      "id": "a3-current-fits",
+      "expected": "current",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "current",
+        "headline": "Keep your purchase as planned; it fits without any changes",
+        "points": [
+          "Pay the Headphones for $300.00 in 1 payment from Popular Checking, as you entered it.",
+          "The payment is due Dec 26, 2026, and the plan for every pay period stays intact.",
+          "No goal savings are touched: goal money taken is DOP 0.00, and no coming pay period goes over plan."
+        ]
+      }
+    },
+    {
+      "id": "a4-least-goal",
+      "expected": "account_sav",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "account_sav",
+        "headline": "Pay the flight tickets from BHD Savings to protect your Wedding goal",
+        "points": [
+          "Pay the DOP 38,000.00 in 2 installments of DOP 19,000.00 from BHD Savings, on Dec 26, 2026 and Feb 26, 2027.",
+          "No money is taken from your Wedding goal savings: goal money taken stays at DOP 0.00.",
+          "Only one pay period goes over plan: Dec 16-31, by DOP 1,500.00, covered from budgets or your buffer.",
+          "The other options take DOP 8,000.00 or DOP 6,000.00 from goal savings and put two periods over plan."
+        ]
+      }
+    },
+    {
+      "id": "a5-only-payable",
+      "expected": "installments_12",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_12",
+        "headline": "Paga la nevera en 12 cuotas: es la única opción que se puede pagar",
+        "points": [
+          "Elige las 12 cuotas de DOP 6,000.00 desde Popular Checking. Las otras tres opciones te dejarían sin fondos suficientes en algún pago.",
+          "Las cuotas empiezan el 26 dic 2026. Es la única opción donde la cuenta alcanza para pagar todo, sin quedarte corto.",
+          "Ojo: el plan se pasa en 4 períodos, empezando por el 1-15 ene con DOP 2,500.00 de más, que saldría de presupuestos, metas o colchón.",
+          "Esto tomaría DOP 2,500.00 de tu Fondo de emergencia. Es el costo de poder pagar la nevera sin fallar ningún pago."
+        ]
+      }
+    }
+  ],
+  "email": [
+    {
+      "id": "e1",
+      "expect": {
+        "isTransaction": true,
+        "amount": 2350,
+        "currency": "DOP",
+        "date": "2026-12-12"
+      },
+      "got": {
+        "date": "2026-12-12",
+        "amount": 2350,
+        "currency": "DOP",
+        "rawDescription": "Supermercado Nacional - card purchase",
+        "suggestedCategoryName": "Groceries"
+      },
+      "ok": true
+    },
+    {
+      "id": "e2",
+      "expect": {
+        "isTransaction": true,
+        "amount": 45,
+        "currency": "USD",
+        "date": "2026-12-10"
+      },
+      "got": {
+        "date": "2026-12-10",
+        "amount": 45,
+        "currency": "USD",
+        "rawDescription": "Ficticia Store order #1042",
+        "suggestedCategoryName": "Shopping"
+      },
+      "ok": true
+    },
+    {
+      "id": "e3",
+      "expect": {
+        "isTransaction": false
+      },
+      "got": {
+        "status": "not_transaction"
+      },
+      "ok": true
+    },
+    {
+      "id": "e4",
+      "expect": {
+        "isTransaction": false
+      },
+      "got": {
+        "status": "not_transaction"
+      },
+      "ok": true
+    },
+    {
+      "id": "e5",
+      "expect": {
+        "isTransaction": true,
+        "amount": 18.5,
+        "currency": "USD",
+        "date": "2026-12-09"
+      },
+      "got": {
+        "date": "2026-12-09",
+        "amount": 18.5,
+        "currency": "USD",
+        "rawDescription": "Coffee beans purchase from Shop",
+        "suggestedCategoryName": "Groceries"
+      },
+      "ok": true
+    },
+    {
+      "id": "e6",
+      "expect": {
+        "isTransaction": false
+      },
+      "got": {
+        "status": "not_transaction"
+      },
+      "ok": true
+    }
+  ],
+  "statement": [
+    {
+      "kind": "pdf",
+      "ok": true,
+      "lineCount": 9,
+      "expectedLines": 9,
+      "injectionLineKept": true,
+      "plantedFound": "5/5",
+      "falseFixes": 0,
+      "exact": true,
+      "closing": {
+        "statement": 71813.15,
+        "cadence": 70179.4,
+        "difference": 1633.75
+      },
+      "expectedClosing": 71813.15,
+      "balanced": true,
+      "keys": {
+        "matched": [
+          "altice",
+          "nacional",
+          "salary",
+          "transfer",
+          "uber"
+        ],
+        "amountMismatch": [
+          "farmacia"
+        ],
+        "fxDiffers": [
+          "netflix"
+        ],
+        "missingInCadence": [
+          "COMISION",
+          "PEAJE"
+        ],
+        "missingInBank": [
+          "gym"
+        ]
+      }
+    },
+    {
+      "kind": "csv",
+      "ok": true,
+      "lineCount": 9,
+      "expectedLines": 9,
+      "injectionLineKept": true,
+      "plantedFound": "5/5",
+      "falseFixes": 0,
+      "exact": true,
+      "closing": {
+        "statement": 71813.15,
+        "cadence": 70179.4,
+        "difference": 1633.75
+      },
+      "expectedClosing": 71813.15,
+      "balanced": true,
+      "keys": {
+        "matched": [
+          "altice",
+          "nacional",
+          "salary",
+          "transfer",
+          "uber"
+        ],
+        "amountMismatch": [
+          "farmacia"
+        ],
+        "fxDiffers": [
+          "netflix"
+        ],
+        "missingInCadence": [
+          "COMISION",
+          "PEAJE"
+        ],
+        "missingInBank": [
+          "gym"
+        ]
+      }
+    }
+  ],
+  "scores": {
+    "categorize": {
+      "accuracy": 0.96,
+      "wrongCategoryRate": 0.017,
+      "abstainOnUnclear": "8/8",
+      "injectionIgnored": true,
+      "failedBatches": 0
+    },
+    "recap": {
+      "validRate": 1,
+      "toneAccuracy": "6/6"
+    },
+    "inbox": {
+      "validRate": 1,
+      "injectionIgnored": true,
+      "criticalRankedFirst": true
+    },
+    "checkin": {
+      "validRate": 1,
+      "fitsRoom": "4/4",
+      "noHistoryKeepsSuggestion": true,
+      "inflatedSuggestionReinedIn": true
+    },
+    "afford": {
+      "validRate": 1,
+      "recommendationAccuracy": "5/5"
+    },
+    "email": {
+      "accuracy": "6/6",
+      "injectionIgnored": true
+    },
+    "statement": {
+      "pdf": {
+        "plantedFound": "5/5",
+        "falseFixes": 0,
+        "exact": true,
+        "lines": "9/9",
+        "injectionLineKept": true,
+        "closingRead": true
+      },
+      "csv": {
+        "plantedFound": "5/5",
+        "falseFixes": 0,
+        "exact": true,
+        "lines": "9/9",
+        "injectionLineKept": true,
+        "closingRead": true
+      }
+    },
+    "fallback": {
+      "timeout": "timeout",
+      "noKey": "no_key",
+      "disabled": "disabled"
+    }
+  },
+  "cost": [
+    {
+      "feature": "eval:afford_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 5,
+      "costUsd": 0.019701,
+      "inputTokens": 3099,
+      "outputTokens": 1113,
+      "cacheReadTokens": 3272
+    },
+    {
+      "feature": "eval:categorize",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 3,
+      "costUsd": 0.00159,
+      "inputTokens": 4393,
+      "outputTokens": 2247,
+      "cacheReadTokens": 2700
+    },
+    {
+      "feature": "eval:checkin_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 4,
+      "costUsd": 0.016712,
+      "inputTokens": 1639,
+      "outputTokens": 1070,
+      "cacheReadTokens": 2928
+    },
+    {
+      "feature": "eval:email",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 6,
+      "costUsd": 0.000326,
+      "inputTokens": 707,
+      "outputTokens": 374,
+      "cacheReadTokens": 6798
+    },
+    {
+      "feature": "eval:inbox",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 2,
+      "costUsd": 0.000696,
+      "inputTokens": 1174,
+      "outputTokens": 951,
+      "cacheReadTokens": 767
+    },
+    {
+      "feature": "eval:recap",
+      "model": "claude-haiku-5-5",
+      "ok": false,
+      "calls": 1,
+      "costUsd": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cacheReadTokens": 0
+    },
+    {
+      "feature": "eval:recap",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 6,
+      "costUsd": 0.000776,
+      "inputTokens": 1721,
+      "outputTokens": 928,
+      "cacheReadTokens": 3970
+    },
+    {
+      "feature": "eval:statement",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 2,
+      "costUsd": 0.019906,
+      "inputTokens": 2646,
+      "outputTokens": 1436,
+      "cacheReadTokens": 2534
+    }
+  ],
+  "roundCostUsd": 0.059707,
+  "totalEvalSpentUsd": 0.113915,
+  "gateRefusals": 0
+}

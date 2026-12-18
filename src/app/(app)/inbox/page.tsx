@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/stat";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAppContext } from "@/lib/data/context";
+import { getInboxWording } from "@/lib/data/ai-inbox";
 import { getInsightState, pruneInsightDismissals } from "@/lib/data/insights";
 import { getDictionary } from "@/lib/i18n";
 import { inboxEmptyDescription } from "@/lib/insights";
@@ -26,8 +27,14 @@ export default async function InboxPage() {
   const [context, { insights, dismissedCount }] = await Promise.all([getAppContext(), getInsightState()]);
   await pruneInsightDismissals().catch((error) => console.error("[inbox] dismissal clean-up failed", error));
   const t = getDictionary(context.language).inbox;
-  const critical = insights.filter((insight) => insight.severity === "critical");
-  const advisory = insights.filter((insight) => insight.severity === "advisory");
+  // C4: the day's AI wording and ranking, read from the cache the daily cron
+  // filled - never paid for here. When it does not cover exactly today's
+  // insights, each keeps its own text and order.
+  const ai = await getInboxWording(insights, context.language, context.today).catch(() => null);
+  const rank = new Map((ai?.order ?? []).map((id, index) => [id, index]));
+  const ranked = ai ? [...insights].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999)) : insights;
+  const critical = ranked.filter((insight) => insight.severity === "critical");
+  const advisory = ranked.filter((insight) => insight.severity === "advisory");
 
   return (
     <div className="space-y-5">
@@ -50,7 +57,7 @@ export default async function InboxPage() {
             <CardDescription>{t.severityCriticalHint}</CardDescription>
           </CardHeader>
           <CardContent>
-            <InsightList insights={critical} locale={context.language} />
+            <InsightList insights={critical} locale={context.language} wording={ai?.wording} />
           </CardContent>
         </Card>
       ) : null}
@@ -65,7 +72,7 @@ export default async function InboxPage() {
             <CardDescription>{t.severityAdvisoryHint}</CardDescription>
           </CardHeader>
           <CardContent>
-            <InsightList insights={advisory} locale={context.language} />
+            <InsightList insights={advisory} locale={context.language} wording={ai?.wording} />
           </CardContent>
         </Card>
       ) : null}

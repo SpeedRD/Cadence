@@ -41,6 +41,8 @@ import type { Dictionary, Locale } from "@/lib/i18n";
 import type { RecurringSuggestion } from "@/lib/recurring-detection";
 import type { PostingSkipReason, RecurringPostingSummary } from "@/lib/recurring-posting";
 
+import type { SpendingSignals } from "@/lib/spending-signals";
+
 import type { RecurringPostingFailure } from "@/lib/data/context";
 import type { GoalRoadmapStatus } from "@/lib/data/payday";
 
@@ -55,6 +57,13 @@ export const INSIGHT_SOURCES = [
   "recurring_suggestion",
   "goal_behind",
   "goal_forecast_risk",
+  "spending_pace",
+  "price_change",
+  "duplicate_charge",
+  "unusual_charge",
+  "missed_charge",
+  "fx_cost",
+  "uncategorized",
 ] as const;
 export type InsightSource = (typeof INSIGHT_SOURCES)[number];
 
@@ -115,6 +124,13 @@ const DISMISSAL_KEY_SHAPES: Record<InsightSource, RegExp> = {
   recurring_suggestion: /^[^:]+:[\s\S]+$/,
   goal_behind: /^[^:]+:\d{4}-\d{2}-[AB]:(plan|contributed)$/,
   goal_forecast_risk: /^[^:]+:\d{4}-\d{2}-[AB]$/,
+  spending_pace: /^[^:]+:\d{4}-\d{2}-[AB]$/,
+  price_change: /^[^:]+:\d{4}-\d{2}-\d{2}$/,
+  duplicate_charge: /^[^:]+:[^:]+$/,
+  unusual_charge: /^[^:]+$/,
+  missed_charge: /^[^:]+:\d{4}-\d{2}-\d{2}$/,
+  fx_cost: /^\d{4}-\d{2}$/,
+  uncategorized: /^\d{4}-\d{2}-\d{2}$/,
 };
 
 /** A dismissal older than this many days is dropped by the Inbox's daily clean-up. */
@@ -176,6 +192,8 @@ export interface InsightContext {
   recurringSuggestions: RecurringSuggestion[];
   goalRoadmaps: GoalRoadmapStatus[];
   goalForecasts: GoalForecast[];
+  /** The Smart Inbox's spending signals (src/lib/spending-signals.ts); absent or null on a hand-built context. */
+  spendingSignals?: SpendingSignals | null;
 }
 
 export type InsightDetector = (context: InsightContext) => Insight[];
@@ -498,6 +516,105 @@ export const detectGoalForecastRisk: InsightDetector = ({ dictionary, locale, go
 };
 
 /**
+ * The Smart Inbox's spending signals (C4), one detector per source, each
+ * re-presenting what src/lib/spending-signals.ts computed. All advisory:
+ * nothing has gone wrong yet, it is worth a look.
+ */
+function signalInsight(source: InsightSource, key: string, title: string, evidence: InsightEvidence[], actionHref: string, hint?: string): Insight {
+  return { id: insightId({ source, key }), source, key, severity: "advisory", title, evidence, actionHref, dismissible: true, ...(hint ? { hint } : {}) };
+}
+
+export const detectSpendingPace: InsightDetector = ({ dictionary, spendingSignals }) => {
+  if (!spendingSignals) return [];
+  const t = dictionary.ai.signals;
+  const currency = spendingSignals.currency;
+  return spendingSignals.pace.map((pace) =>
+    signalInsight("spending_pace", `${pace.categoryId}:${spendingSignals.periodKey}`, t.paceTitle(pace.name), [
+      { kind: "money", label: t.paceSpent, amount: pace.spent, currency },
+      { kind: "money", label: t.paceBudget, amount: pace.budget, currency },
+      { kind: "money", label: t.paceProjected, amount: pace.projected, currency },
+      { kind: "text", label: t.paceDaysLeft, value: String(pace.daysLeft) },
+    ], "/budgets"),
+  );
+};
+
+export const detectPriceChanges: InsightDetector = ({ dictionary, spendingSignals }) => {
+  if (!spendingSignals) return [];
+  const t = dictionary.ai.signals;
+  return spendingSignals.price.map((price) =>
+    signalInsight("price_change", `${price.itemId}:${toISODate(price.date)}`, t.priceTitle(price.name), [
+      { kind: "money", label: t.pricePrevious, amount: price.previous, currency: price.currency },
+      { kind: "money", label: t.priceLatest, amount: price.latest, currency: price.currency },
+      { kind: "date", label: t.priceDate, date: toISODate(price.date) },
+    ], "/recurring"),
+  );
+};
+
+export const detectDuplicateCharges: InsightDetector = ({ dictionary, spendingSignals }) => {
+  if (!spendingSignals) return [];
+  const t = dictionary.ai.signals;
+  return spendingSignals.duplicate.map((duplicate) => {
+    const from = toISODate(duplicate.dates[0]);
+    const to = toISODate(duplicate.dates[1]);
+    return signalInsight("duplicate_charge", duplicate.ids.join(":"), t.duplicateTitle(duplicate.description || "-"), [
+      { kind: "money", label: t.duplicateAmount, amount: duplicate.amount, currency: duplicate.currency },
+      { kind: "date", label: t.duplicateFirst, date: from },
+      { kind: "date", label: t.duplicateSecond, date: to },
+    ], `/transactions?account=${duplicate.accountId}&from=${from}&to=${to}`);
+  });
+};
+
+export const detectUnusualCharges: InsightDetector = ({ dictionary, spendingSignals }) => {
+  if (!spendingSignals) return [];
+  const t = dictionary.ai.signals;
+  return spendingSignals.unusual.map((unusual) => {
+    const day = toISODate(unusual.date);
+    return signalInsight("unusual_charge", unusual.id, t.unusualTitle(unusual.description || "-"), [
+      { kind: "money", label: t.unusualAmount, amount: unusual.amount, currency: unusual.currency },
+      { kind: "money", label: t.unusualUsual, amount: unusual.median, currency: unusual.currency },
+      { kind: "text", label: t.unusualCategory, value: unusual.categoryName },
+      { kind: "date", label: t.unusualDate, date: day },
+    ], `/transactions?from=${day}&to=${day}`);
+  });
+};
+
+export const detectMissedCharges: InsightDetector = ({ dictionary, spendingSignals }) => {
+  if (!spendingSignals) return [];
+  const t = dictionary.ai.signals;
+  return spendingSignals.missed.map((missed) =>
+    signalInsight("missed_charge", missed.key, t.missedTitle(missed.name || "-"), [
+      { kind: "date", label: t.missedDue, date: toISODate(missed.dueDate) },
+      { kind: "money", label: t.missedAmount, amount: missed.amount, currency: missed.currency },
+    ], "/recurring", t.missedHint),
+  );
+};
+
+export const detectFxCost: InsightDetector = ({ dictionary, spendingSignals }) => {
+  const fx = spendingSignals?.fx;
+  if (!spendingSignals || !fx) return [];
+  const t = dictionary.ai.signals;
+  return [
+    signalInsight("fx_cost", spendingSignals.periodKey.slice(0, 7), t.fxTitle, [
+      { kind: "money", label: t.fxExtra, amount: fx.extra, currency: "DOP" },
+      { kind: "text", label: t.fxCharges, value: String(fx.charges) },
+      { kind: "money", label: t.fxPaid, amount: fx.paid, currency: "DOP" },
+    ], "/converter", t.fxHint),
+  ];
+};
+
+export const detectUncategorized: InsightDetector = ({ dictionary, spendingSignals }) => {
+  const signal = spendingSignals?.uncategorized;
+  if (!signal) return [];
+  const t = dictionary.ai.signals;
+  return [
+    signalInsight("uncategorized", toISODate(signal.oldest), t.uncategorizedTitle(signal.count), [
+      { kind: "money", label: t.uncategorizedTotal, amount: signal.total, currency: signal.currency },
+      { kind: "date", label: t.uncategorizedSince, date: toISODate(signal.oldest) },
+    ], "/transactions?category=none&type=EXPENSE"),
+  ];
+};
+
+/**
  * The registry. Order matters only within a severity: the Inbox lists
  * critical insights first, then advisory, each group in this order and then
  * in each detector's own order.
@@ -509,6 +626,13 @@ export const INSIGHT_DETECTORS: readonly InsightDetector[] = [
   detectRecurringSuggestions,
   detectGoalsBehind,
   detectGoalForecastRisk,
+  detectSpendingPace,
+  detectPriceChanges,
+  detectDuplicateCharges,
+  detectUnusualCharges,
+  detectMissedCharges,
+  detectFxCost,
+  detectUncategorized,
 ];
 
 const SEVERITY_RANK: Record<InsightSeverity, number> = { critical: 0, advisory: 1 };
