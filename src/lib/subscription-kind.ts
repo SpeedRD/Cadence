@@ -34,6 +34,12 @@ const SERVICE_WORDS = /(subscri|suscrip|membership|membresia|streaming|premium\b
 
 /** Category names that hold subscriptions: Subscriptions / Suscripciones, Streaming, Entertainment / Entretenimiento. */
 const SUBSCRIPTION_CATEGORY = /(subscri|suscrip|streaming|entertain|entreten)/;
+/**
+ * Category names that hold services only: Subscriptions / Suscripciones,
+ * Streaming. Entertainment / Entretenimiento also holds activities (a
+ * concert, a class), so on a detected pattern it needs a service sign too.
+ */
+const SERVICE_CATEGORY = /(subscri|suscrip|streaming)/;
 
 /** True when the text reads as a transfer, fee, tax, insurance or loan payment. */
 export function readsAsNonSubscription(text: string | null | undefined): boolean {
@@ -49,6 +55,11 @@ export function readsAsService(text: string | null | undefined): boolean {
 /** True for a category whose name holds subscriptions (Subscriptions, Suscripciones, Streaming, Entertainment). */
 export function isSubscriptionCategoryName(name: string | null | undefined): boolean {
   return Boolean(name) && SUBSCRIPTION_CATEGORY.test(plain(name as string));
+}
+
+/** True for a category that holds services only (Subscriptions, Suscripciones, Streaming) - not Entertainment. */
+export function isServiceCategoryName(name: string | null | undefined): boolean {
+  return Boolean(name) && SERVICE_CATEGORY.test(plain(name as string));
 }
 
 /** A RecurringItem as the review's filter reads it. */
@@ -82,8 +93,14 @@ export interface SubscriptionPatternShape {
   cadence: string;
   /** The charges' description (the most recent one). */
   description: string;
-  /** Whether the pattern's category is one isSubscriptionCategoryName accepts. */
+  /** Whether the pattern's category holds services only (isServiceCategoryName: Subscriptions, Streaming). */
   subscriptionCategory: boolean;
+  /**
+   * Whether the pattern's category is Entertainment / Entretenimiento (a
+   * name isSubscriptionCategoryName accepts but isServiceCategoryName does
+   * not): not enough on its own, the charges need a service sign too.
+   */
+  entertainmentCategory?: boolean;
   /** Whether any of the charges was filed under a category that reads as a fee, tax, transfer or loan. */
   nonSubscriptionCategory?: boolean;
   /** The charges were entered in another currency than their account's (a card charge in dollars or euros). */
@@ -96,11 +113,17 @@ export interface SubscriptionPatternShape {
  * Is a detected pattern an untracked subscription? Monthly or yearly only
  * (a weekly or twice-a-month pattern is a bill or a transfer, and stays in
  * "Looks recurring"), never one that reads as a transfer, fee, tax or loan,
- * and then with one positive sign: a subscription category, a known service
- * name, or a monthly card charge entered in a foreign currency.
+ * and then with one positive sign: a Subscriptions / Streaming category, a
+ * known service name (or service words), or a monthly card charge entered in
+ * a foreign currency. An Entertainment category alone is no sign - an
+ * activity paid twice a month apart is not a service - so a pattern filed
+ * there needs the service name or words; a foreign-currency entry does not
+ * stand in for them.
  */
 export function isSubscriptionPattern(pattern: SubscriptionPatternShape): boolean {
   if (pattern.cadence !== "MONTHLY" && pattern.cadence !== "YEARLY") return false;
   if (pattern.taxedTransfer || pattern.nonSubscriptionCategory || readsAsNonSubscription(pattern.description)) return false;
-  return pattern.subscriptionCategory || readsAsService(pattern.description) || pattern.enteredForeign;
+  if (pattern.subscriptionCategory || readsAsService(pattern.description)) return true;
+  if (pattern.entertainmentCategory) return false;
+  return pattern.enteredForeign;
 }

@@ -16,6 +16,7 @@
 import {
   MONTHLY_FACTOR,
   SUBSCRIPTION_AUDIT_SYSTEM,
+  dropEmptyReviews,
   SubscriptionAuditSchema,
   subscriptionAuditContent,
   validateSubscriptionAudit,
@@ -236,6 +237,7 @@ export function subscriptionAuditRequest(facts: SubscriptionAuditFacts, key: unk
     effort: "low" as const,
     thinking: "off" as const,
     validate: (answer: SubscriptionAudit) => validateSubscriptionAudit(answer, facts),
+    refine: (answer: SubscriptionAudit) => dropEmptyReviews(answer, facts),
     cache: { key, ttlHours: REVIEW_TTL_HOURS },
   };
 }
@@ -279,7 +281,10 @@ export async function subscriptionReviewState(
   const items = await loadReviewedSubscriptions();
   const untracked = untrackedSubscriptions(suggestions);
   if (items.length + untracked.length < 2) return { status: "too_few" };
-  const answer = await cachedResult("subscription_audit", "fast", subscriptionSetKey(items, language, untracked), SubscriptionAuditSchema);
+  const answer = await cachedResult(
+    { feature: "subscription_audit", tier: "fast", system: SUBSCRIPTION_AUDIT_SYSTEM, schema: SubscriptionAuditSchema },
+    subscriptionSetKey(items, language, untracked),
+  );
   if (!answer) return { status: "missing" };
   // A cached review naming an item or untracked id no longer there cannot be shown as is.
   const ids = new Set([...items.map((item) => item.id), ...untrackedIds(untracked).keys()]);

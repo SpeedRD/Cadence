@@ -9714,7 +9714,10 @@ async function main() {
     eq("... but the same merchant on another account still is", detect(netflix3.map((row) => ({ ...row, accountId: "acct-b" })), dismissedNetflix).length, 1);
     eq("the same merchant on two accounts is two candidates", detect([...netflix3, ...netflix3.map((row) => ({ ...row, id: `${row.id}-b`, accountId: "acct-b" }))]).length, 2);
     eq("a pattern that stopped (last charge in March, today Sep 17) is not suggested", detect([civilDate(2026, 1, 12), civilDate(2026, 2, 12), civilDate(2026, 3, 12)].map((date) => organic(date, 9.99, "NETFLIX.COM"))).length, 0);
-    eq("a monthly bill last seen 40 days ago is still alive, and its next date skips the one already missed", detect([civilDate(2026, 6, 8), civilDate(2026, 7, 8), civilDate(2026, 8, 8)].map((date) => organic(date, 9.99, "NETFLIX.COM")))[0]?.nextDates.map(toISODate).join(","), "2026-10-08");
+    // Flipped deliberately (2026-12-18 polish): a known service is an untracked subscription, whose
+    // next date is the charge still expected (Sep 8, 40 days after the last - within 1.5 cycles),
+    // never a later cycle that skips it (was 2026-10-08).
+    eq("a monthly bill last seen 40 days ago is still alive, and its next date is the charge still expected, not a skipped cycle", detect([civilDate(2026, 6, 8), civilDate(2026, 7, 8), civilDate(2026, 8, 8)].map((date) => organic(date, 9.99, "NETFLIX.COM")))[0]?.nextDates.map(toISODate).join(","), "2026-09-08");
     eq("the next date is never today's charge again (last charge today -> next month)", detect([civilDate(2026, 7, 17), civilDate(2026, 8, 17), civilDate(2026, 9, 17)].map((date) => organic(date, 9.99, "NETFLIX.COM")))[0]?.nextDates.map(toISODate).join(","), "2026-10-17");
     eq("candidates come back most charges first, then by name", detect([...gym, ...netflix3]).map((candidate) => candidate.name).join("|"), "Planet Fitness|Netflix Com");
   }
@@ -21334,22 +21337,26 @@ async function main() {
     const run = (transactions: Row[], extra: Partial<Parameters<typeof det.detectRecurringPatterns>[0]> = {}) =>
       det.detectRecurringPatterns({ transactions, trackedItems: [], dismissed: [], today: subsToday, subscriptionCategoryIds: subsCats, ...extra });
 
-    const fx = run([usd(civilDate(2034, 4, 3), 1178.4), usd(civilDate(2034, 5, 3), 1236.2)]);
+    // Dated the 25th (2026-12-18 polish): on the 3rd, today (Jun 20) would be 48 days after the last
+    // charge - past 1.5 cycles, a missed charge - and no longer an active subscription.
+    const fx = run([usd(civilDate(2034, 4, 25), 1178.4), usd(civilDate(2034, 5, 25), 1236.2)]);
     eq("a monthly dollar subscription whose peso figure swings with the rate is found after two charges", fx.map((c) => `${c.name}:${c.cadence}:${c.subscription}:${c.currency} ${c.amount}`).join("|"), "Novamind Ai Plan:MONTHLY:true:USD 20");
-    eq("... its typical amount in dollars and in the card's pesos, next due Jul 3 (Jun 3 is before today, Jun 20)", `${fx[0]?.typicalAmount}:${fx[0]?.typicalAccountAmount} ${fx[0]?.accountCurrency}:${fx[0]?.nextDates.map(toISODate).join(",")}`, "20:1207.3 DOP:2034-07-03");
-    const mixed = run([usd(civilDate(2034, 3, 3), 1178.4), charge(civilDate(2034, 4, 3), 1236.2, "NOVAMIND AI PLAN"), charge(civilDate(2034, 5, 3), 1199.5, "NOVAMIND AI PLAN")]);
+    eq("... its typical amount in dollars and in the card's pesos, next due Jun 25", `${fx[0]?.typicalAmount}:${fx[0]?.typicalAccountAmount} ${fx[0]?.accountCurrency}:${fx[0]?.nextDates.map(toISODate).join(",")}`, "20:1207.3 DOP:2034-06-25");
+    const mixed = run([usd(civilDate(2034, 3, 25), 1178.4), charge(civilDate(2034, 4, 25), 1236.2, "NOVAMIND AI PLAN"), charge(civilDate(2034, 5, 25), 1199.5, "NOVAMIND AI PLAN")]);
     eq("entered once in dollars and brought from the bank twice in pesos: still one series, compared in pesos (it used to split by currency)", mixed.map((c) => `${c.cadence}:${c.occurrences.length}:${c.currency}:${c.subscription}`).join("|"), "MONTHLY:3:DOP:true");
     eq("pesos only, swinging about 5% month to month, in Subscriptions: one monthly subscription", run([1178.4, 1236.2, 1199.5].map((dop, i) => charge(civilDate(2034, 3 + i, 9), dop, "PAGO CLOUDNOTE", { categoryId: "cat-subs" }))).map((c) => `${c.cadence}:${c.subscription}`).join(","), "MONTHLY:true");
     eq("... but 20% apart (about 9% either side of their middle) they are not one bill: the band is about 8% either side", run([1000, 1200].map((dop, i) => charge(civilDate(2034, 4 + i, 9), dop, "PAGO CLOUDNOTE", { categoryId: "cat-subs" }))).length, 0);
     const small = run([charge(civilDate(2034, 4, 14), 349, "TELESTREAM MINI", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 14), 349, "TELESTREAM MINI", { categoryId: "cat-subs" })]);
-    eq("a small monthly peso subscription in Subscriptions, two charges", small.map((c) => `${c.cadence}:${c.amount} ${c.currency}:${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join("|"), "MONTHLY:349 DOP:true:2034-07-14");
+    // Flipped deliberately (2026-12-18 polish): was next Jul 14, which skipped the Jun 14 charge still
+    // expected (37 days after the last, within 1.5 cycles). The next date never skips a cycle now.
+    eq("a small monthly peso subscription in Subscriptions, two charges, next the Jun 14 charge still expected (never a skipped cycle)", small.map((c) => `${c.cadence}:${c.amount} ${c.currency}:${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join("|"), "MONTHLY:349 DOP:true:2034-06-14");
     const yearly = run([charge(civilDate(2033, 2, 11), 99, "GAMEVAULT ANNUAL", { categoryId: "cat-subs", currency: "USD", accountAmount: 5900, accountCurrency: "DOP" }), charge(civilDate(2034, 2, 11), 99, "GAMEVAULT ANNUAL", { categoryId: "cat-subs", currency: "USD", accountAmount: 6050, accountCurrency: "DOP" })]);
     eq("a yearly subscription, two charges a year apart (three yearly charges used to take three years)", yearly.map((c) => `${c.cadence}:${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join("|"), "YEARLY:true:2035-02-11");
     eq("a one-off purchase at a service is nothing", run([charge(civilDate(2034, 5, 20), 2500, "NETFLIX GIFT CARD", { categoryId: "cat-subs" })]).length, 0);
     eq("a merchant charged twice in one month is no monthly subscription", run([charge(civilDate(2034, 5, 3), 349, "TELESTREAM MINI", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 20), 349, "TELESTREAM MINI", { categoryId: "cat-subs" })]).length, 0);
     eq("two similar charges a month apart at a shop where other things are bought too are not a subscription", run([charge(civilDate(2034, 4, 8), 349, "TIENDA FICTICIA", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 8), 349, "TIENDA FICTICIA", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 15), 2890, "TIENDA FICTICIA", { categoryId: "cat-subs" })]).length, 0);
     eq("two monthly charges at an ordinary merchant (no subscription sign) are still nothing", run([charge(civilDate(2034, 4, 8), 349, "COLMADO FICTICIO"), charge(civilDate(2034, 5, 8), 349, "COLMADO FICTICIO")]).length, 0);
-    eq("anything with an active recurring item is ignored; a paused one does not count", `${run([usd(civilDate(2034, 4, 3), 1178.4), usd(civilDate(2034, 5, 3), 1236.2)], { trackedItems: [{ name: "Novamind AI", amount: 20, currency: "USD", accountId: "card", categoryId: null, active: true }] }).length}:${run([usd(civilDate(2034, 4, 3), 1178.4), usd(civilDate(2034, 5, 3), 1236.2)], { trackedItems: [{ name: "Novamind AI", amount: 20, currency: "USD", accountId: "card", categoryId: null, active: false }] }).length}`, "0:1");
+    eq("anything with an active recurring item is ignored; a paused one does not count", `${run([usd(civilDate(2034, 4, 25), 1178.4), usd(civilDate(2034, 5, 25), 1236.2)], { trackedItems: [{ name: "Novamind AI", amount: 20, currency: "USD", accountId: "card", categoryId: null, active: true }] }).length}:${run([usd(civilDate(2034, 4, 25), 1178.4), usd(civilDate(2034, 5, 25), 1236.2)], { trackedItems: [{ name: "Novamind AI", amount: 20, currency: "USD", accountId: "card", categoryId: null, active: false }] }).length}`, "0:1");
     const transfers = [3, 4, 5].map((m) => charge(civilDate(2034, m, 1), 5000, "MB a Familia Ficticia", { categoryId: "cat-subs", isTaxedTransfer: true }));
     eq("a monthly transfer to a person is never a subscription: two of them suggest nothing, three are only 'looks recurring'", `${run(transfers.slice(1)).length}:${run(transfers).map((c) => `${c.cadence}:${c.subscription}`).join(",")}`, "0:MONTHLY:false");
     eq("a monthly bank fee is never one either", run([3, 4, 5].map((m) => charge(civilDate(2034, m, 28), 175, "CARGO POR MANEJO DE CUENTA", { categoryId: "cat-subs" }))).map((c) => c.subscription).join(","), "false");
@@ -21366,8 +21373,9 @@ async function main() {
       await prisma.transaction.createMany({
         data: [
           // The dollar AI subscription: entered in USD, stored in pesos at each month's rate.
-          tx(civilDate(2034, 4, 3), 1178.4, "VERIFY SUBS NOVAMIND AI", { source: "MANUAL", originalAmount: 20, originalCurrency: "USD", rate: 58.92 }),
-          tx(civilDate(2034, 5, 3), 1236.2, "VERIFY SUBS NOVAMIND AI", { source: "MANUAL", originalAmount: 20, originalCurrency: "USD", rate: 61.81 }),
+          // On the 25th (2026-12-18 polish), so the last charge is within 1.5 cycles of today (Jun 20).
+          tx(civilDate(2034, 4, 25), 1178.4, "VERIFY SUBS NOVAMIND AI", { source: "MANUAL", originalAmount: 20, originalCurrency: "USD", rate: 58.92 }),
+          tx(civilDate(2034, 5, 25), 1236.2, "VERIFY SUBS NOVAMIND AI", { source: "MANUAL", originalAmount: 20, originalCurrency: "USD", rate: 61.81 }),
           // A small peso streaming charge and a game subscription, filed under Subscriptions.
           tx(civilDate(2034, 4, 14), 349, "VERIFY SUBS TELESTREAM", { categoryId: subsCategory.id }),
           tx(civilDate(2034, 5, 14), 349, "VERIFY SUBS TELESTREAM", { categoryId: subsCategory.id }),
@@ -21415,13 +21423,14 @@ async function main() {
       eq("... and left out of the monthly total", facts?.monthlyTotal === round2((facts?.items ?? []).filter((row) => !row.paused).reduce((sum, row) => sum + row.monthly, 0)), true);
       eq("the untracked subscriptions are in the facts too, each with typical amount, last charge and next date",
         (facts?.untracked ?? []).filter((row) => row.name.startsWith("Verify Subs")).map((row) => `${row.name}:${row.typical} ${row.currency}:${row.lastCharge}:${row.nextExpected}`).sort().join("|"),
-        "Verify Subs Gamepasso:890 DOP:2034-05-22:2034-06-22|Verify Subs Novamind Ai:20 USD:2034-05-03:2034-07-03|Verify Subs Telestream:349 DOP:2034-05-14:2034-07-14");
+        // Telestream flipped deliberately (2026-12-18 polish): its next date is the Jun 14 charge still expected, not Jul 14.
+        "Verify Subs Gamepasso:890 DOP:2034-05-22:2034-06-22|Verify Subs Novamind Ai:20 USD:2034-05-25:2034-06-25|Verify Subs Telestream:349 DOP:2034-05-14:2034-06-14");
 
       const nova = untracked.find((row) => row.merchantKey === "VERIFY SUBS NOVAMIND AI")!;
       eq("Track it prefill: name, the typical dollars, cadence, next date, category, account and the charges' note",
-        JSON.stringify(nova.prefill), JSON.stringify({ name: "Verify Subs Novamind Ai", amount: 20, currency: "USD", frequency: "MONTHLY", nextDate: "2034-07-03", anchorDay: 3, categoryId: null, accountId: card.id, note: "VERIFY SUBS NOVAMIND AI" }));
+        JSON.stringify(nova.prefill), JSON.stringify({ name: "Verify Subs Novamind Ai", amount: 20, currency: "USD", frequency: "MONTHLY", nextDate: "2034-06-25", anchorDay: 25, categoryId: null, accountId: card.id, note: "VERIFY SUBS NOVAMIND AI" }));
       const tele = untracked.find((row) => row.merchantKey === "VERIFY SUBS TELESTREAM")!;
-      eq("... the peso one keeps its Subscriptions category", `${tele.prefill.amount} ${tele.prefill.currency}:${tele.prefill.categoryId === subsCategory.id}:${tele.prefill.nextDate}`, "349 DOP:true:2034-07-14");
+      eq("... the peso one keeps its Subscriptions category", `${tele.prefill.amount} ${tele.prefill.currency}:${tele.prefill.categoryId === subsCategory.id}:${tele.prefill.nextDate}`, "349 DOP:true:2034-06-14");
       eq("Track it shows the typical amount in the card's pesos and the dollars charged", `${nova.typicalAccountAmount} ${nova.accountCurrency}:${nova.typicalAmount} ${nova.currency}`, "1207.3 DOP:20 USD");
 
       // Inbox and Recurring agree: each untracked subscription is one Inbox item, worded as such, linking to its row.
@@ -21514,6 +21523,196 @@ async function main() {
     eq("a plain note passes", affordMod.validateAffordAdvice({ recommendation: "current", text: "Go ahead and pay it on Mar 25. Checking covers it without touching your budgets." }, plainFacts), null);
     eq("goal savings reach the prompt only when the payments take some (so 'no goal money taken' has nothing to repeat)", `${affordMod.affordFactsForPrompt(plainFacts).options[0].goalMoneyTaken}:${affordMod.affordFactsForPrompt({ ...plainFacts, options: [{ ...plainOption, goalMoneyTaken: 1500 }] }).options[0].goalMoneyTaken}`, `null:${(await import("../src/lib/currency")).formatMoney(1500, "DOP")}`);
     eq("the prompt leads with what to do and bans the meta words", `${affordMod.AFFORD_ADVICE_SYSTEM.includes("Lead with what to do and the reason")}:${affordMod.AFFORD_ADVICE_SYSTEM.includes("the current date")}`, "true:true");
+  }
+
+  console.log("\n== polish (2026-12-18): the AI cache follows the prompt and schema; quieter subscription detection; no empty second look ==");
+  {
+    // Fictional merchants and figures only; every API call goes to a local stub.
+    const { z: zp } = await import("zod");
+    const llm = await import("../src/lib/llm/client");
+    const budgetP = await import("../src/lib/llm/budget");
+    const detP = await import("../src/lib/recurring-detection");
+    const suggP = await import("../src/lib/data/recurring-suggestions");
+    const insightsDataP = await import("../src/lib/data/insights");
+    const subsAiP = await import("../src/lib/ai/subscription-audit");
+    const subsDataP = await import("../src/lib/data/ai-subscriptions");
+    const inboxDataP = await import("../src/lib/data/ai-inbox");
+    const recapDataP = await import("../src/lib/data/ai-recap");
+    const inboxAiP = await import("../src/lib/ai/inbox");
+    type RowP = import("../src/lib/recurring-detection").DetectableTransaction;
+
+    const aiOnP = budgetP.readBudgetConfig({ ANTHROPIC_API_KEY: "verify-stub-key" });
+    const calls: string[] = [];
+    let reviewWhy = "Paused and shows no charge while paused, so there is nothing new to check here.";
+    const realFetchP = globalThis.fetch;
+    const previousKeyP = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "verify-stub-key";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.startsWith("https://api.anthropic.com/v1/messages")) throw new Error(`verify: blocked request to ${url}`);
+      const body = JSON.parse(String(init?.body)) as { system: { text: string }[]; messages: { content: unknown }[] };
+      const system = body.system[0].text;
+      const content = typeof body.messages[0].content === "string" ? body.messages[0].content : JSON.stringify(body.messages[0].content);
+      calls.push(system.slice(0, 40));
+      let answer: unknown;
+      if (system.startsWith("Verify polish prompt")) {
+        answer = { line: `answer ${calls.length}` };
+      } else if (system.startsWith("You review one person's subscriptions")) {
+        const f = JSON.parse(content) as { items: { id: string; paused: boolean }[]; untracked: { id: string; perMonth: string }[] };
+        const paused = f.items.find((i) => i.paused);
+        const active = f.items.find((i) => !i.paused);
+        answer = {
+          summary: "Your services are steady.",
+          overlaps: [],
+          review: [
+            ...(paused ? [{ itemId: paused.id, why: "It is paused and shows no charge while paused." }] : []),
+            ...(active ? [{ itemId: active.id, why: reviewWhy }] : []),
+          ],
+          untracked: f.untracked.map((u) => ({ id: u.id, why: `About ${u.perMonth} a month.` })),
+        };
+      } else if (system.startsWith("You word the items")) {
+        const ids = [...new Set([...content.matchAll(/\\?"id\\?":\s*\\?"([^"\\]+)/g)].map((m) => m[1]))];
+        answer = { items: ids.map((id) => ({ id, title: "Worth a look", body: "Check this one when you have a minute." })), order: ids };
+      } else {
+        throw new Error("verify: unexpected prompt");
+      }
+      return new Response(JSON.stringify({ id: "msg_verify_polish", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: JSON.stringify(answer) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 500, output_tokens: 60 } }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+
+    const pCard = await prisma.account.create({ data: { name: "Verify Polish Card", currency: "DOP", type: "CHECKING" } });
+    const pItems: string[] = [];
+    let pEntertainment: { id: string } | null = null;
+    try {
+      console.log("-- 1. the result cache is keyed by the prompt and the schema too --");
+      const schemaA = zp.object({ line: zp.string() });
+      const schemaB = zp.object({ line: zp.string(), note: zp.string().optional() });
+      const cacheKey = { verify: `polish-${harnessStartedAt.getTime()}` };
+      const ask = (system: string, schema: typeof schemaA) =>
+        llm.runStructured({ feature: "recap", tier: "fast", system, content: "verify", schema, maxTokens: 100, thinking: "off", cache: { key: cacheKey }, config: aiOnP });
+      const id = (system: string, schema: typeof schemaA) => ({ feature: "recap" as const, tier: "fast" as const, system, schema });
+      const callsBefore = calls.length;
+      const first = await ask("Verify polish prompt, first wording.", schemaA);
+      const again = await ask("Verify polish prompt, first wording.", schemaA);
+      eq("the same prompt, schema and key is served from the cache (one call)", `${first.ok && first.data.line}:${again.ok && again.cached}:${calls.length - callsBefore}`, "answer 1:true:1");
+      const reworded = await ask("Verify polish prompt, rewritten wording.", schemaA);
+      eq("a changed system prompt misses the old answer and asks again", `${reworded.ok && reworded.cached}:${calls.length - callsBefore}`, "false:2");
+      eq("... and cachedResult for the new prompt returns the new answer, not the old one",
+        (await llm.cachedResult(id("Verify polish prompt, rewritten wording.", schemaA), cacheKey))?.line, reworded.ok ? reworded.data.line : "missing");
+      eq("... while the old prompt's row is still the old answer (it simply expires)", (await llm.cachedResult(id("Verify polish prompt, first wording.", schemaA), cacheKey))?.line, "answer 1");
+      const reshaped = await ask("Verify polish prompt, rewritten wording.", schemaB);
+      eq("a changed output schema misses too, and cachedResult with that schema returns the new answer",
+        `${reshaped.ok && reshaped.cached}:${calls.length - callsBefore}:${(await llm.cachedResult(id("Verify polish prompt, rewritten wording.", schemaB), cacheKey))?.line === (reshaped.ok ? reshaped.data.line : "")}`, "false:3:true");
+      eq("the key differs by prompt and by schema, and is stable for the same inputs",
+        [llm.resultCacheHash(id("a", schemaA), 1) === llm.resultCacheHash(id("a", schemaA), 1), llm.resultCacheHash(id("a", schemaA), 1) !== llm.resultCacheHash(id("b", schemaA), 1), llm.resultCacheHash(id("a", schemaA), 1) !== llm.resultCacheHash(id("a", schemaB), 1)].join(","), "true,true,true");
+
+      // Each screen that reads the cache computes the writer's key: the recap's reader passes its writer's own request.
+      const recapFactsP = { language: "en", period: "Verify Jun 1-15", currency: "DOP", income: 1000, spent: 400, totalSpent: 500, budget: 600, left: 200, categories: [], previous: null } as import("../src/lib/ai/recap").RecapFacts;
+      const recapReq = recapDataP.recapRequest(recapFactsP);
+      eq("the recap's reader and writer compute the same key", llm.resultCacheHash(recapReq, recapFactsP) === llm.resultCacheHash(recapReq, recapReq.cache.key), true);
+      // The Inbox: the cron writes, the page reads - and the page never pays.
+      const pInsights = [1, 2].map((n) => ({ id: `verify-polish-${n}`, source: "budget_pace", key: `verify-polish-${n}`, severity: "advisory", title: `Verify polish signal ${n}`, evidence: [], actionHref: "/budgets", dismissible: true })) as never;
+      const inboxCallsBefore = calls.length;
+      eq("Inbox: nothing cached yet - the page reads null and makes no request", `${await inboxDataP.getInboxWording(pInsights, "en", civilDate(2034, 6, 20))}:${calls.length - inboxCallsBefore}`, "null:0");
+      const wrote = await inboxDataP.refreshInboxWording(pInsights, "en", civilDate(2034, 6, 20));
+      const read = await inboxDataP.getInboxWording(pInsights, "en", civilDate(2034, 6, 20));
+      eq("Inbox: after the daily step writes, the page reads that wording under the same key, with no request of its own",
+        `${wrote?.ok}:${read?.order.join(",")}:${read?.wording["verify-polish-1"]?.title}:${calls.length - inboxCallsBefore}`, "true:verify-polish-1,verify-polish-2:Worth a look:1");
+      eq("... the reader's identity is the writer's prompt and schema (a stale prompt's rows are never read)",
+        llm.resultCacheHash({ feature: "inbox", tier: "fast", system: inboxAiP.INBOX_SYSTEM, schema: inboxAiP.InboxWordingSchema }, 1) !== llm.resultCacheHash({ feature: "inbox", tier: "fast", system: `${inboxAiP.INBOX_SYSTEM} `, schema: inboxAiP.InboxWordingSchema }, 1), true);
+
+      console.log("-- 2a. Entertainment alone is not a subscription sign (pure) --");
+      let nid = 0;
+      const pc = (date: Date, amount: number, note: string, extra: Partial<RowP> = {}): RowP => ({
+        id: `polish-${(nid += 1)}`, date, amount, currency: "DOP", type: "EXPENSE", source: "MANUAL", accountId: "card", categoryId: null, note, externalId: null, isExtraordinary: false, accountAmount: amount, accountCurrency: "DOP", ...extra,
+      });
+      const pToday = civilDate(2034, 6, 20);
+      const pRun = (transactions: RowP[], today = pToday) =>
+        detP.detectRecurringPatterns({ transactions, trackedItems: [], dismissed: [], today, subscriptionCategoryIds: new Set(["cat-subs"]), entertainmentCategoryIds: new Set(["cat-ent"]) });
+      eq("an activity in Entertainment, paid twice a month apart, is not a subscription (nothing is suggested on two charges)",
+        pRun([pc(civilDate(2034, 4, 28), 1500, "CLASE DE BAILE FICTICIA", { categoryId: "cat-ent" }), pc(civilDate(2034, 5, 28), 1500, "CLASE DE BAILE FICTICIA", { categoryId: "cat-ent" })]).length, 0);
+      eq("... entered in dollars does not make it one either", pRun([pc(civilDate(2034, 4, 28), 25, "PARQUE FICTICIO", { categoryId: "cat-ent", currency: "USD", accountAmount: 1475 }), pc(civilDate(2034, 5, 28), 25, "PARQUE FICTICIO", { categoryId: "cat-ent", currency: "USD", accountAmount: 1500 })]).length, 0);
+      eq("... three monthly charges keep the old rule: under Looks recurring, not a subscription",
+        pRun([3, 4, 5].map((m) => pc(civilDate(2034, m, 28), 1500, "CLASE DE BAILE FICTICIA", { categoryId: "cat-ent" }))).map((c) => `${c.cadence}:${c.subscription}`).join(","), "MONTHLY:false");
+      eq("Entertainment with a service sign (service words in the description) still is one on two charges",
+        pRun([pc(civilDate(2034, 4, 28), 450, "PLAYHOUSE FICTICIO MEMBERSHIP", { categoryId: "cat-ent" }), pc(civilDate(2034, 5, 28), 450, "PLAYHOUSE FICTICIO MEMBERSHIP", { categoryId: "cat-ent" })]).map((c) => `${c.cadence}:${c.subscription}`).join(","), "MONTHLY:true");
+      eq("a service in Subscriptions charged twice still is one", pRun([pc(civilDate(2034, 4, 28), 349, "TELEFICTICIA", { categoryId: "cat-subs" }), pc(civilDate(2034, 5, 28), 349, "TELEFICTICIA", { categoryId: "cat-subs" })]).map((c) => `${c.cadence}:${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join(","), "MONTHLY:true:2034-06-28");
+
+      console.log("-- 2b. a subscription that missed its charge is not an active one (pure) --");
+      const liveToday = civilDate(2034, 12, 18);
+      const liveShape = [pc(civilDate(2034, 9, 17), 1500, "SALIDA FICTICIA", { categoryId: "cat-subs" }), pc(civilDate(2034, 10, 20), 1500, "SALIDA FICTICIA", { categoryId: "cat-subs" })];
+      eq("the live shape - two charges Sep 17 and Oct 20, nothing since, Dec 18 today - is not shown, not even in Subscriptions (no 'next expected Jan 17')", pRun(liveShape, liveToday).length, 0);
+      eq("... while a month later it was (within 1.5 cycles), next the charge still expected (on its anchor day, the 17th)", pRun(liveShape, civilDate(2034, 11, 10)).map((c) => `${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join(","), "true:2034-11-17");
+      eq("... and late (Nov 28) it still shows the charge still expected (Nov 17), never a later cycle that skips it", pRun(liveShape, civilDate(2034, 11, 28)).map((c) => `${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join(","), "true:2034-11-17");
+      eq("a three-charge subscription silent for over 1.5 cycles is no longer one: it stays under Looks recurring on the old rule",
+        pRun([7, 8, 9].map((m) => pc(civilDate(2034, m, 20), 349, "TELEFICTICIA", { categoryId: "cat-subs" })), civilDate(2034, 11, 10)).map((c) => `${c.cadence}:${c.subscription}`).join(","), "MONTHLY:false");
+      eq("a yearly one is silent too long only after a year and a half", pRun([pc(civilDate(2033, 2, 11), 99, "BOVEDA FICTICIA ANNUAL", { categoryId: "cat-subs" }), pc(civilDate(2034, 2, 11), 99, "BOVEDA FICTICIA ANNUAL", { categoryId: "cat-subs" })]).map((c) => `${c.cadence}:${c.subscription}`).join(","), "YEARLY:true");
+
+      console.log("-- 2. the database side: Recurring and the Inbox agree --");
+      const pSubs = await prisma.category.findFirstOrThrow({ where: { name: "Subscriptions" } });
+      pEntertainment = await prisma.category.findFirst({ where: { name: "Entertainment" } }) ?? (await prisma.category.create({ data: { name: "Verify Entertainment", kind: "EXPENSE" } }));
+      const ptx = (date: Date, amount: number, note: string, categoryId: string) => ({ date, amount, currency: "DOP", type: "EXPENSE" as const, accountId: pCard.id, source: "MANUAL" as const, note, categoryId });
+      await prisma.transaction.createMany({
+        data: [
+          // An activity in Entertainment, twice a month apart (the live shape's first half).
+          ptx(civilDate(2034, 4, 28), 1500, "VERIFY POLISH CLASE FICTICIA", pEntertainment.id),
+          ptx(civilDate(2034, 5, 28), 1500, "VERIFY POLISH CLASE FICTICIA", pEntertainment.id),
+          // A service in Subscriptions, twice.
+          ptx(civilDate(2034, 4, 18), 349, "VERIFY POLISH TELEFICTICIA", pSubs.id),
+          ptx(civilDate(2034, 5, 18), 349, "VERIFY POLISH TELEFICTICIA", pSubs.id),
+          // A service in Subscriptions that went quiet: last charge Apr 28, 53 days before Jun 20.
+          ptx(civilDate(2034, 3, 28), 520, "VERIFY POLISH QUIETBOX", pSubs.id),
+          ptx(civilDate(2034, 4, 28), 520, "VERIFY POLISH QUIETBOX", pSubs.id),
+        ],
+      });
+      const pContext = { displayCurrency: "DOP" as const, language: "en" as const, rates, today: pToday, currentPeriod: periodForDate(pToday) };
+      const pMine = (await suggP.findRecurringSuggestions(pContext)).filter((row) => row.merchantKey.startsWith("VERIFY POLISH"));
+      eq("Recurring: only the Subscriptions service is an untracked subscription; the Entertainment activity and the quiet one are nowhere",
+        pMine.map((row) => `${row.name}:${row.subscription}`).join("|"), "Verify Polish Teleficticia:true");
+      const pInbox = await insightsDataP.collectInsightState({ ...pContext, bufferPercent: 10, bufferFloorAmount: 0, bufferFloorCurrency: "DOP" } as never);
+      eq("Inbox agrees: one 'isn't tracked' item, for the service only", pInbox.insights.filter((i) => i.source === "recurring_suggestion" && i.key.includes("VERIFY POLISH")).map((i) => i.title).join("|"), "You pay Verify Polish Teleficticia monthly but it isn't tracked");
+
+      console.log("-- 3. an empty 'second look' is dropped --");
+      const vFactsP = {
+        language: "en" as const, currency: "DOP", monthlyTotal: 650,
+        items: [
+          { id: "i1", name: "StreamOne", monthly: 650, frequency: "MONTHLY", category: "Subscriptions", months: 3, priceChange: null },
+          { id: "i2", name: "CareFicticio", monthly: 300, frequency: "MONTHLY", category: "Subscriptions", months: 9, priceChange: null, paused: true, chargedWhilePaused: null },
+          { id: "i3", name: "BoxFicticio", monthly: 200, frequency: "MONTHLY", category: "Subscriptions", months: 9, priceChange: null, paused: true, chargedWhilePaused: "2034-06-05" },
+        ],
+      };
+      const answerP = (review: { itemId: string; why: string }[]) => ({ summary: "Steady.", overlaps: [], review, untracked: [] });
+      eq("a paused item with no charge after the pause is never a finding, whatever the line says",
+        subsAiP.dropEmptyReviews(answerP([{ itemId: "i2", why: "Paused since March; worth confirming you still want it." }]), vFactsP).review.length, 0);
+      eq("a line that reports no issue is dropped (English and Spanish)",
+        [subsAiP.dropEmptyReviews(answerP([{ itemId: "i1", why: "It shows no charge, so there is nothing new to check here." }]), vFactsP).review.length, subsAiP.dropEmptyReviews(answerP([{ itemId: "i1", why: "No hay nada nuevo que revisar aquí." }]), vFactsP).review.length].join(","), "0,0");
+      eq("a real finding stays: a paused one still charging, and a price rise worded plainly",
+        subsAiP.dropEmptyReviews(answerP([{ itemId: "i3", why: "It charged again on Jun 5 even though it is paused." }, { itemId: "i1", why: "Its price went up; check the new plan." }]), vFactsP).review.map((r) => r.itemId).join(","), "i3,i1");
+      eq("the prompt says to include an item only when there is something to act on", subsAiP.SUBSCRIPTION_AUDIT_SYSTEM.includes("Only include an item when there is something to act on"), true);
+
+      // Through the stubbed API: the paused-with-no-charge entry and the empty line never reach the card.
+      const pStream = await prisma.recurringItem.create({ data: { name: "Verify Polish StreamOne", amount: 650, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2034, 7, 2), anchorDay: 2, categoryId: pSubs.id, accountId: pCard.id } });
+      const pCare = await prisma.recurringItem.create({ data: { name: "Verify Polish CareFicticio", amount: 300, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2034, 7, 9), anchorDay: 9, categoryId: pSubs.id, accountId: pCard.id, active: false } });
+      pItems.push(pStream.id, pCare.id);
+      const subsCallsBefore = calls.length;
+      const audit = await subsDataP.getSubscriptionAudit(pContext as never, aiOnP);
+      const auditNames = audit.ok ? audit.review.map((r) => r.name) : ["failed"];
+      eq("the review through the API: no 'second look' for the paused one, nor for the line that reports nothing (one call)",
+        `${audit.ok}:${auditNames.filter((n) => n.startsWith("Verify Polish")).join(",")}:${calls.length - subsCallsBefore}`, "true::1");
+      const stateP = await subsDataP.subscriptionReviewState("en", aiOnP, await suggP.findRecurringSuggestions(pContext));
+      eq("... and the page reads the same cleaned review from the cache, with no request",
+        `${stateP.status}:${stateP.status === "ready" ? stateP.review.review.filter((r) => r.name.startsWith("Verify Polish")).length : -1}:${calls.length - subsCallsBefore}`, "ready:0:1");
+      reviewWhy = "Its price went up; check the new plan.";
+      await prisma.recurringItem.update({ where: { id: pStream.id }, data: { amount: 700 } });
+      const audit2 = await subsDataP.getSubscriptionAudit(pContext as never, aiOnP);
+      eq("a review line with something to act on is kept", audit2.ok ? audit2.review.filter((r) => r.name.startsWith("Verify Polish")).map((r) => r.name).join(",") : "failed", "Verify Polish StreamOne");
+    } finally {
+      globalThis.fetch = realFetchP;
+      if (previousKeyP === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = previousKeyP;
+      await prisma.recurringItem.deleteMany({ where: { id: { in: pItems } } });
+      await prisma.transaction.deleteMany({ where: { accountId: pCard.id } });
+      await prisma.account.delete({ where: { id: pCard.id } });
+    }
   }
 
   console.log("\n== cleanup ==");

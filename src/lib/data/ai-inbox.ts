@@ -44,7 +44,7 @@ export async function getInboxWording(
 ): Promise<{ wording: Record<string, { title: string; body: string }>; order: string[] } | null> {
   if (insights.length === 0) return null;
   const key = keyFor(insights, language, today);
-  const cached = await cachedResult("inbox", "fast", key, InboxWordingSchema);
+  const cached = await cachedResult({ feature: "inbox", tier: "fast", system: INBOX_SYSTEM, schema: InboxWordingSchema }, key);
   if (!cached) return null;
   const usable = usableInboxWording(cached, key.items);
   return { wording: Object.fromEntries(usable.map((item) => [item.id, { title: item.title, body: item.body }])), order: cached.order };

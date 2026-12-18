@@ -11,6 +11,33 @@ below in Vercel. Until the migration is applied, the AI client still works but
 refuses every call (it cannot check the caps without its ledger) and the app
 behaves exactly as before - Settings' card then shows $0.
 
+## Update 2026-12-18 (polish): cache follows the prompt, quieter subscription detection
+
+Branch `fix/ai-cache-and-sub-noise`. No migration.
+
+- **AI result cache** (`src/lib/llm/client.ts`): the key (`resultCacheHash`) now
+  also holds a hash of the system prompt as sent and of the output schema, so a
+  rewritten prompt or schema misses old answers (old rows simply expire).
+  `cachedResult(identity, key)` takes the same feature/tier/system/schema as the
+  writer; the recap, Inbox wording and subscription review readers pass their
+  writer's own prompt and schema. Pages still only read the cache.
+- **Untracked subscriptions** (`subscription-kind.ts`, `recurring-detection.ts`,
+  `data/recurring-suggestions.ts`): an Entertainment / Entretenimiento category
+  alone no longer counts for the two-charge rule (it needs a service name or
+  service words; Subscriptions / Suscripciones / Streaming still count alone).
+  A subscription silent for more than 1.5 cycles is not an active one (two
+  charges: not suggested; three or more: back under "Looks recurring"), and its
+  next date is the charge still expected, never a later cycle.
+- **Subscription review**: "worth a second look" entries that report nothing are
+  dropped before caching (`dropEmptyReviews`, through the new `refine` step of
+  `runStructured`); a paused item with no charge after the pause is never one;
+  the prompt says to include an item only when there is something to act on.
+- Harness 3,845 checks (new section "polish (2026-12-18)"; 4 checks flipped on
+  purpose, each with a comment: next dates that skipped a still-expected charge;
+  the dollar subscription fixtures moved from the 3rd to the 25th so they stay
+  within 1.5 cycles of the fixed test date).
+  Screenshot: `/Users/ed/Projects/cadence-audits/2026-12-18-polish/`.
+
 ## Update 2026-12-18 (later): subscriptions only, untracked subscriptions, plain advice
 
 Branch `fix/subscriptions-and-advice-wording`. No migration.

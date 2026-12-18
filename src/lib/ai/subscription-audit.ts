@@ -118,7 +118,7 @@ export const SUBSCRIPTION_AUDIT_SYSTEM = [
   "",
   "Return:",
   "- overlaps: groups of two or more items or untracked subscriptions that do the same job (two video streaming services, two music services, two cloud storage plans, two gyms). Only group them when the names make the overlap clear; never group things that merely share a category. itemIds: the ids exactly as given, from `items` or `untracked` (\"u1\"...), at least two different ones. kind: a few words naming the shared job. why: one sentence of at most 22 words.",
-  "- review: at most three tracked items worth a second look: a price rise (priceChange), a paused one that still charged (chargedWhilePaused), or one that costs much more than the others. why: one sentence of at most 22 words.",
+  "- review: at most three tracked items worth a second look: a price rise (priceChange), a paused one that still charged (chargedWhilePaused), or one that costs much more than the others. why: one sentence of at most 22 words. Only include an item when there is something to act on; when nothing is, leave review empty - never list an item to say there is nothing to check. A paused item with chargedWhilePaused null is never in review.",
   "- untracked: every untracked subscription, the one most worth tracking first (the larger perMonth first, then the sooner nextExpected); why: one short sentence saying what it costs and when it comes next, in the shape \"About <perMonth> a month, next on <nextExpected>.\" with the real figures",
   "- summary: one sentence about the whole set, said the way a friend who knows the person's money would say it.",
   "Every statement must restate facts from the JSON: never add causes (fees, interest), consequences, savings or judgments that the JSON does not state. Never say a service is unused: Cadence cannot know that. Copy names exactly as written, in any language - never translate them.",
@@ -127,6 +127,35 @@ export const SUBSCRIPTION_AUDIT_SYSTEM = [
 
 export function subscriptionAuditContent(facts: SubscriptionAuditFacts): string {
   return JSON.stringify(auditFactsForPrompt(facts));
+}
+
+function plain(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** A line that reports no issue ("nothing new to check here", "no hay nada que revisar"), in English or Spanish. */
+const NO_ISSUE =
+  /(nothing (new |else )?(to (check|review|do|act on|worry about|look at))|there is nothing\b|no (issue|issues|problem|problems|action|changes?) (to|needed|here|found)|nothing new\b|shows no charges?|no new charges?|nada (nuevo |mas )?(que|para) (revisar|hacer|verificar|chequear)|no hay (nada|cambios|cargos|problemas)|sin cambios|ningun cargo|no muestra (ningun )?cargos?)/;
+
+/** True when a review line reports nothing to act on. */
+export function reportsNoIssue(text: string): boolean {
+  return NO_ISSUE.test(plain(text));
+}
+
+/**
+ * The answer without "worth a second look" entries that report no issue:
+ * a paused item with no charge after the pause is never a finding, and a
+ * line that says there is nothing to check is dropped. Applied before the
+ * answer is cached, so every screen reads the cleaned review.
+ */
+export function dropEmptyReviews(answer: SubscriptionAudit, facts: SubscriptionAuditFacts): SubscriptionAudit {
+  const byId = new Map(facts.items.map((item) => [item.id, item]));
+  const review = answer.review.filter((entry) => {
+    const item = byId.get(entry.itemId);
+    if (item?.paused && !item.chargedWhilePaused) return false;
+    return !reportsNoIssue(entry.why);
+  });
+  return review.length === answer.review.length ? answer : { ...answer, review };
 }
 
 export function validateSubscriptionAudit(answer: SubscriptionAudit, facts: SubscriptionAuditFacts): string | null {

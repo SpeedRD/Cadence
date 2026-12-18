@@ -20,7 +20,7 @@ import {
   type RecurringCandidate,
   type RecurringSuggestion,
 } from "@/lib/recurring-detection";
-import { isSubscriptionCategoryName, readsAsNonSubscription } from "@/lib/subscription-kind";
+import { isServiceCategoryName, isSubscriptionCategoryName, readsAsNonSubscription } from "@/lib/subscription-kind";
 
 import type { AppContext } from "@/lib/data/context";
 import {
@@ -114,7 +114,11 @@ export async function findRecurringSuggestions(context: AppContext): Promise<Rec
     trackedItems: tracked,
     dismissed,
     today: context.today,
-    subscriptionCategoryIds: new Set(categories.filter((category) => isSubscriptionCategoryName(category.name)).map((category) => category.id)),
+    subscriptionCategoryIds: new Set(categories.filter((category) => isServiceCategoryName(category.name)).map((category) => category.id)),
+    // Entertainment / Entretenimiento: a subscription only with a service sign as well.
+    entertainmentCategoryIds: new Set(
+      categories.filter((category) => isSubscriptionCategoryName(category.name) && !isServiceCategoryName(category.name)).map((category) => category.id),
+    ),
     nonSubscriptionCategoryIds: new Set(categories.filter((category) => readsAsNonSubscription(category.name)).map((category) => category.id)),
   });
 

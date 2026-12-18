@@ -50,7 +50,7 @@ export async function loadRecapFacts(context: AppContext): Promise<RecapFacts | 
   };
 }
 
-function recapRequest(facts: RecapFacts) {
+export function recapRequest(facts: RecapFacts) {
   return {
     feature: "recap" as const,
     tier: "fast" as const,
@@ -69,7 +69,7 @@ function recapRequest(facts: RecapFacts) {
 export async function getCachedRecap(context: AppContext): Promise<{ facts: RecapFacts; recap: RecapAnswer } | null> {
   const facts = await loadRecapFacts(context);
   if (!facts) return null;
-  const recap = await cachedResult("recap", "fast", facts, RecapSchema);
+  const recap = await cachedResult(recapRequest(facts), facts);
   return recap ? { facts, recap } : null;
 }
 

@@ -45,15 +45,19 @@
  *     dollar subscription repeats as the same dollars while its peso figure
  *     moves with each month's rate.
  *   - A subscription (src/lib/subscription-kind.ts: monthly or yearly, a
- *     subscription category, a known service or a card charge in a foreign
- *     currency, and never a transfer, fee, tax or loan) needs only TWO
+ *     Subscriptions/Streaming category, a known service or service words -
+ *     an Entertainment category only together with one of those - or a card
+ *     charge in a foreign currency, and never a transfer, fee, tax or loan)
+ *     needs only TWO
  *     charges a month or a year apart, when the merchant charged nothing
  *     else on that account: a new subscription shows after its second
  *     charge, and a yearly one at all (three yearly charges take three
  *     years). Every other pattern still needs MIN_OCCURRENCES. Each
  *     candidate says whether it is a subscription: the Recurring page shows
  *     those in the subscription review's card and the rest under "Looks
- *     recurring", and the Inbox words them to match.
+ *     recurring", and the Inbox words them to match. A subscription silent
+ *     for more than SUBSCRIPTION_MISSED_CYCLES is not one any more, and its
+ *     next date is the one after its last charge, never a later cycle.
  *
  * Pure - no Prisma, no React - so it can be checked directly from
  * scripts/verify-domain.ts and its types are safe to import from the client.
@@ -232,6 +236,13 @@ export const DAY_FIT_MIN_MATCH_RATIO = 0.8;
  */
 export const MAX_MISSED_INTERVALS = 2;
 const STALENESS_SLACK_DAYS = 3;
+/**
+ * An untracked subscription whose last charge is older than one and a half
+ * of its cycles has missed its expected charge: it is not shown as an
+ * active subscription (a two-charge one is not suggested at all; one with
+ * three or more charges stays under "Looks recurring" on the rule above).
+ */
+export const SUBSCRIPTION_MISSED_CYCLES = 1.5;
 
 type IntervalCadence = Exclude<DetectedCadence, "SEMI_MONTHLY">;
 
@@ -798,8 +809,10 @@ export interface DetectionInput {
   trackedItems: readonly TrackedRecurringItem[];
   dismissed: readonly DismissedPattern[];
   today: Date;
-  /** Categories whose name holds subscriptions (isSubscriptionCategoryName); absent: none. */
+  /** Categories that hold services only (isServiceCategoryName: Subscriptions, Streaming); absent: none. */
   subscriptionCategoryIds?: ReadonlySet<string>;
+  /** Entertainment / Entretenimiento categories: a subscription sign only together with a service name or words; absent: none. */
+  entertainmentCategoryIds?: ReadonlySet<string>;
   /** Categories whose name reads as a fee, tax, transfer or loan (readsAsNonSubscription); absent: none. */
   nonSubscriptionCategoryIds?: ReadonlySet<string>;
 }
@@ -855,6 +868,7 @@ export function detectRecurringPatterns(input: DetectionInput): RecurringCandida
   const dismissed = new Set(input.dismissed.map((row) => `${row.accountId} ${row.merchantKey}`));
   const subscriptionCategories = input.subscriptionCategoryIds ?? new Set<string>();
   const nonSubscriptionCategories = input.nonSubscriptionCategoryIds ?? new Set<string>();
+  const entertainmentCategories = input.entertainmentCategoryIds ?? new Set<string>();
 
   const groups = new Map<string, DetectableTransaction[]>();
   for (const row of input.transactions) {
@@ -887,23 +901,35 @@ export function detectRecurringPatterns(input: DetectionInput): RecurringCandida
         cadence,
         description: (latest.note as string).trim(),
         subscriptionCategory: categoryId !== null && subscriptionCategories.has(categoryId),
+        entertainmentCategory: categoryId !== null && entertainmentCategories.has(categoryId),
         nonSubscriptionCategory: evidence.some((row) => row.categoryId !== null && nonSubscriptionCategories.has(row.categoryId)),
         enteredForeign: evidence.some((row) => row.accountCurrency !== undefined && row.currency !== row.accountCurrency),
         taxedTransfer: evidence.some((row) => row.isTaxedTransfer === true),
       });
 
+      const last = days[days.length - 1];
       let fit: CadenceFit | null = null;
+      let twoChargeFit = false;
       if (days.length >= MIN_OCCURRENCES) {
         fit = inferCadence(days);
       } else if (evidence.length === MIN_SUBSCRIPTION_OCCURRENCES && rows.length === evidence.length) {
         const twoCharges = twoChargeCadence(days);
-        if (twoCharges && isSubscriptionPattern(shape(twoCharges.cadence))) fit = twoCharges;
+        if (twoCharges && isSubscriptionPattern(shape(twoCharges.cadence))) {
+          fit = twoCharges;
+          twoChargeFit = true;
+        }
       }
       if (!fit) continue;
 
-      const last = days[days.length - 1];
       const staleAfter = MAX_MISSED_INTERVALS * NOMINAL_INTERVAL[fit.cadence] + STALENESS_SLACK_DAYS;
       if (daysBetween(last, today) > staleAfter) continue;
+      // A subscription that missed its expected charge (silent for more than
+      // 1.5 cycles) is not an active one: on two charges it was suggested only
+      // as a subscription, so it goes; with three or more it falls back to
+      // "Looks recurring".
+      const missedCharge = daysBetween(last, today) > SUBSCRIPTION_MISSED_CYCLES * NOMINAL_INTERVAL[fit.cadence];
+      if (twoChargeFit && missedCharge) continue;
+      const subscription = isSubscriptionPattern(shape(fit.cadence)) && !missedCharge;
 
       const amount = round2(members[members.length - 1].amount);
       if (isTracked({ accountId, merchantKey, amount, currency, categoryId }, input.trackedItems)) continue;
@@ -923,7 +949,10 @@ export function detectRecurringPatterns(input: DetectionInput): RecurringCandida
         currency,
         cadence: fit.cadence,
         anchorDays: fit.anchorDays,
-        nextDates: nextDatesFor(fit, days, today),
+        // A subscription's next date is the one after its last charge, even
+        // when that is a few days late (within the 1.5 cycles): never a later
+        // cycle that skips the charge still expected.
+        nextDates: nextDatesFor(fit, days, subscription ? new Date(Math.min(today.getTime(), addDays(last, 1).getTime())) : today),
         categoryId,
         // isOrganicExpense admitted only MANUAL and CSV rows to `evidence`.
         detectedFrom: (mode(evidence.map((row) => row.source)) ?? latest.source) as OrganicSource,
@@ -937,7 +966,7 @@ export function detectRecurringPatterns(input: DetectionInput): RecurringCandida
         typicalAmount: round2(median(members.map((member) => member.amount))),
         typicalAccountAmount,
         accountCurrency,
-        subscription: isSubscriptionPattern(shape(fit.cadence)),
+        subscription,
       });
     }
   }

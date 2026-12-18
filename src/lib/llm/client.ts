@@ -3,7 +3,10 @@
  * runStructured():
  *
  *   1. the result cache - a validated answer for the same inputs is reused
- *      (AiResultCache, keyed by inputHash), so the same screen never pays twice;
+ *      (AiResultCache, keyed by resultCacheHash: the feature, the model, the
+ *      caller's key and a hash of the system prompt and the output schema, so
+ *      a rewritten prompt or schema misses the old answers), so the same screen
+ *      never pays twice;
  *   2. the budget gate (src/lib/llm/budget.ts) - the kill switch, the key, the
  *      monthly cap and the feature's daily cap, checked against the call's
  *      worst case before it is made;
@@ -62,6 +65,12 @@ export interface StructuredRequest<T> {
    * rejected answer is dropped and logged, never shown.
    */
   validate?: (data: T) => string | null;
+  /**
+   * After the answer is accepted and before it is cached or returned: drops
+   * parts that say nothing (the subscription review's empty "second look"
+   * entries). Must only remove, never add or reword.
+   */
+  refine?: (data: T) => T;
   /** Cache the validated answer under the hash of `key` for `ttlHours` (default 24). Omit to never cache. */
   cache?: { key: unknown; ttlHours?: number };
   /** A rough prompt size in tokens for the worst-case gate; estimated from the content when absent. */
@@ -146,11 +155,35 @@ function thinkingFor(model: ModelId, thinking: "adaptive" | "off"): Anthropic.Me
     : { type: "disabled" };
 }
 
+/** What identifies a feature's request apart from its per-call key: the same for runStructured and cachedResult. */
+export type CacheIdentity<T> = Pick<StructuredRequest<T>, "feature" | "tier" | "system" | "schema">;
+
+/** The JSON schema the API is sent for `schema` (the same conversion runStructured uses). */
+function outputFormat<T>(schema: z.ZodType<T>) {
+  return zodOutputFormat(schema as z.ZodType<T> & Parameters<typeof zodOutputFormat>[0]);
+}
+
+/**
+ * The AiResultCache key: the feature, the model, a hash of the prompt as sent
+ * (the system prompt with the untrusted-data rule) and of the output schema,
+ * and the caller's key. Any change to the prompt or the schema misses the
+ * answers cached before it; those rows simply expire.
+ */
+export function resultCacheHash<T>(identity: CacheIdentity<T>, key: unknown): string {
+  return inputHash({
+    feature: identity.feature,
+    model: MODELS[identity.tier],
+    prompt: inputHash(`${identity.system}\n\n${UNTRUSTED_DATA_RULE}`),
+    schema: inputHash(outputFormat(identity.schema).schema),
+    key,
+  });
+}
+
 /** One structured call through every step above. Never throws. */
 export async function runStructured<T>(request: StructuredRequest<T>): Promise<AiResult<T>> {
   const model = MODELS[request.tier];
   const ledgerFeature = request.evaluation ? `eval:${request.feature}` : request.feature;
-  const hash = request.cache ? inputHash({ feature: request.feature, model, key: request.cache.key }) : null;
+  const hash = request.cache ? resultCacheHash(request, request.cache.key) : null;
 
   try {
     if (hash && !request.evaluation) {
@@ -192,7 +225,7 @@ export async function runStructured<T>(request: StructuredRequest<T>): Promise<A
     }
   }
 
-  const format = zodOutputFormat(request.schema as z.ZodType<T> & Parameters<typeof zodOutputFormat>[0]);
+  const format = outputFormat(request.schema);
   let response: Anthropic.Message;
   try {
     response = await anthropic().messages.create(
@@ -235,6 +268,7 @@ export async function runStructured<T>(request: StructuredRequest<T>): Promise<A
   }
   const rejected = request.validate?.(data) ?? null;
   if (rejected) return fail(rejected.startsWith("numbers:") ? "numbers_rejected" : "rejected", rejected);
+  if (request.refine) data = request.refine(data);
 
   await record({ feature: ledgerFeature, model, usage, cost, ok: true });
   if (hash && !request.evaluation) {
@@ -255,14 +289,16 @@ export async function runStructured<T>(request: StructuredRequest<T>): Promise<A
 /**
  * A validated answer already cached for these inputs, without calling
  * anything - for a screen that shows advice computed earlier (the Dashboard's
- * recap, the Inbox's wording) and never pays on render.
+ * recap, the Inbox's wording, the subscription review) and never pays on
+ * render. `identity` is the same feature, tier, system prompt and schema the
+ * request that wrote it used, so the key matches runStructured's exactly.
  */
-export async function cachedResult<T>(feature: AiFeature, tier: ModelTier, key: unknown, schema: z.ZodType<T>): Promise<T | null> {
+export async function cachedResult<T>(identity: CacheIdentity<T>, key: unknown): Promise<T | null> {
   try {
-    const hash = inputHash({ feature, model: MODELS[tier], key });
-    const hit = await prisma.aiResultCache.findUnique({ where: { feature_inputHash: { feature, inputHash: hash } } });
+    const hash = resultCacheHash(identity, key);
+    const hit = await prisma.aiResultCache.findUnique({ where: { feature_inputHash: { feature: identity.feature, inputHash: hash } } });
     if (!hit || (hit.expiresAt && hit.expiresAt.getTime() <= Date.now())) return null;
-    const parsed = schema.safeParse(hit.result);
+    const parsed = identity.schema.safeParse(hit.result);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
