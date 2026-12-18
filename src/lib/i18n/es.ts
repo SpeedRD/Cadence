@@ -884,6 +884,8 @@ export const es = {
     outlookBuffer: "Colchón protegido",
     outlookCap: "Bajo cero antes del día de cobro",
     outlookLeft: "Disponible para gastar",
+    outlookSpentSoFar: "Gastado en este período",
+    outlookLeftAfterSpending: "Queda tras lo gastado",
     outlookSpare: (amount: string) => `Sobran ${amount}`,
     outlookShort: (amount: string) => `Faltan ${amount}`,
     outlookShow: "Ver los elementos",

@@ -70,6 +70,12 @@ export interface PeriodOutlook {
   /** What is left to spend: the sum of `lines`, K4's available for flexible categories. */
   left: number;
   accounts: OutlookAccount[];
+  /**
+   * Today's period only: budget spending so far (K6, loadBudgetSpent), the
+   * figure Afford's plan check and "Left to spend this period" take off the
+   * room. Set by getPeriodOutlook for display; `left` stays the plan's room.
+   */
+  spentSoFar?: number;
 }
 
 /** The signed sum of `lines`, to the cent. */

@@ -158,6 +158,20 @@ function OutlookPeriod({ outlook, current, locale }: { outlook: PeriodOutlook; c
           <p className={cn("mt-1 text-right text-sm font-medium", passes ? "text-[var(--good)]" : "text-[var(--critical)]")} data-outlook-result>
             {passes ? t.outlookSpare(formatMoney(outlook.left, currency)) : t.outlookShort(formatMoney(-outlook.left, currency))}
           </p>
+          {current && outlook.spentSoFar !== undefined && outlook.spentSoFar > 0 ? (
+            <div className="mt-2 space-y-0.5 border-t border-dashed border-border/70 pt-2 text-hint" data-outlook-after-spending>
+              <div className="flex items-start justify-between gap-3">
+                <span className="min-w-0 text-muted-foreground">{t.outlookSpentSoFar}</span>
+                <span className="figure shrink-0 text-right">{`− ${formatMoney(outlook.spentSoFar, currency)}`}</span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="min-w-0 font-medium">{t.outlookLeftAfterSpending}</span>
+                <span className={cn("figure shrink-0 text-right font-medium", outlook.left - outlook.spentSoFar >= 0 ? "text-foreground" : "text-[var(--critical)]")}>
+                  {formatMoney(Math.round((outlook.left - outlook.spentSoFar) * 100) / 100, currency)}
+                </span>
+              </div>
+            </div>
+          ) : null}
         </div>
       </dl>
 

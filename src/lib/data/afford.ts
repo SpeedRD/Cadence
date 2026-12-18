@@ -1385,10 +1385,18 @@ export async function loadPeriodOutlook(context: AffordContext): Promise<PeriodO
 /** loadPeriodOutlook for the request's own context, computed once per request. */
 export const getPeriodOutlook = cache(async (): Promise<PeriodOutlook[]> => {
   const [context, settings] = await Promise.all([getAppContext(), getSettings()]);
-  return loadPeriodOutlook({
+  const affordContext = {
     ...context,
     bufferPercent: settings.bufferPercent,
     bufferFloorAmount: num(settings.bufferFloorAmount),
     bufferFloorCurrency: settings.bufferFloorCurrency,
-  });
+  };
+  const outlook = await loadPeriodOutlook(affordContext);
+  // Today's period also shows what is left after the spending so far, the
+  // same figure Afford judges a purchase in this period against.
+  const today = periodForDate(context.today).key;
+  if (!outlook.some((entry) => entry.key === today)) return outlook;
+  const spent = await loadBudgetSpent([periodForDate(context.today)], affordContext);
+  const total = round2(spent.get(today)?.total ?? 0);
+  return outlook.map((entry) => (entry.key === today ? { ...entry, spentSoFar: total } : entry));
 });

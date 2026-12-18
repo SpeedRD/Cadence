@@ -896,6 +896,8 @@ export const en = {
     outlookBuffer: "Protected buffer",
     outlookCap: "Below zero before the pay",
     outlookLeft: "Left to spend",
+    outlookSpentSoFar: "Spent so far this period",
+    outlookLeftAfterSpending: "Left after what you've spent",
     outlookSpare: (amount: string) => `${amount} to spare`,
     outlookShort: (amount: string) => `Short by ${amount}`,
     outlookShow: "Show the items",
