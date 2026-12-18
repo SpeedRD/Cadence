@@ -11,6 +11,64 @@ below in Vercel. Until the migration is applied, the AI client still works but
 refuses every call (it cannot check the caps without its ledger) and the app
 behaves exactly as before - Settings' card then shows $0.
 
+## Update 2026-12-18 (later): subscriptions only, untracked subscriptions, plain advice
+
+Branch `fix/subscriptions-and-advice-wording`. No migration.
+
+- **The subscription review reads subscriptions only** (`isSubscriptionItem` in the
+  new `src/lib/subscription-kind.ts`): kind SUBSCRIPTION with no payment count, not
+  from Afford, not a taxed transfer, nothing whose name/note/category reads as a
+  transfer, fee, tax, insurance or loan, and then only with positive evidence (a
+  Subscriptions / Suscripciones / Streaming / Entertainment category, a merchant the
+  CSV rules already file under Subscriptions, or "subscription/membership" in the
+  name). Paused ones are context, with "charged while paused" when their merchant
+  charged after the pause. Fewer than two subscriptions and untracked ones together:
+  no AI call.
+- **Untracked subscriptions come from the existing detector**
+  (`src/lib/recurring-detection.ts`), fixed in place: a merchant's charges entered in
+  different currencies are one series compared in the account's currency (they used
+  to split by currency); the band is about 8% either side (was 10%); a subscription
+  pattern (`isSubscriptionPattern`: monthly or yearly, a subscription sign or a card
+  charge entered in a foreign currency, never a transfer/fee/tax/loan) needs only two
+  charges, when the merchant charged nothing else on that account (was three, so a new
+  subscription waited a third month and a yearly one three years). Each candidate
+  carries `subscription`, `typicalAmount`, `typicalAccountAmount`; each suggestion a
+  `prefill` for "Track it".
+- **Recurring page**: subscription candidates show in the review card under "You pay
+  these but they aren't tracked" (with AI on or off), with **Track it** (the New
+  recurring item dialog, prefilled; nothing is created until the owner saves) and
+  **Not a subscription** (the permanent `RecurringSuggestionDismissal` the "Looks
+  recurring" list and the detector already use - not `InsightDismissal`, which the
+  Inbox prunes after 120 days). Everything else stays under "Looks recurring".
+- **Inbox**: the same `recurring_suggestion` insight (same key), worded "You pay X
+  monthly but it isn't tracked" and linking to the row (`untrackedSubscriptionHref`);
+  the AI review adds no Inbox items for untracked ones, so no duplicates.
+- **AI review**: facts add `paused`, `chargedWhilePaused`, the untracked list and
+  `untrackedPerMonthTotal` (so a summary cites Cadence's total); the answer adds
+  `untracked: [{ id, why }]` (ranking + one line). Cached by the subscriptions (with
+  paused) **and** the untracked list (`subscriptionSetKey`); `subscriptionReviewState`
+  now takes the caller's detection run. Same daily cap.
+- **Plain-language prompts**: `afford_advice` rewritten (lead with what to do and why,
+  in money/day/account terms; `goalMoneyTaken` reaches the prompt only when above
+  zero; meta-talk such as "options", "criteria", "the current date", "goal money
+  taken" is rejected by the validator, so such a note shows nothing). Check-in,
+  recap and Inbox prompts got the same plain-language rule; check-in lost its stock
+  phrases ("competes for the same money", "suggested"), Inbox now drops injected text
+  from a merchant name.
+- **Harness** 3,816 checks (new section "subscriptions: the review reads
+  subscriptions only; untracked subscriptions"; 4 checks flipped deliberately, each
+  commented: two monthly charges at a known service are now a subscription's).
+- **Eval** rounds 10-13 (`docs/ai/eval-runs/`), $0.27 in all, with a Sonnet judge on
+  plainness (`--judge`) and the pre-change Afford prompt as baseline
+  (`--baseline-afford`); `--run-cap` caps one run's spend. Afford advice judged
+  3.75-4.0 of 5 (old prompt on the same facts: 1.75, meta-talk in 4 of 4); check-in
+  3.86, Inbox 4.22, subscriptions 3.94; untracked ranked 2/2, tracked-untracked
+  overlap 1/1, paused-still-charging 1/1. Fixture `a4-least-goal` expects an
+  alternative with the same outcome as entered, which the "only when clearly better"
+  rule (9170480) rejects whatever the prompt: stale fixture, left as is.
+- Screenshots: `/Users/ed/Projects/cadence-audits/2026-12-18-subscriptions/` (stub
+  API, throwaway DB, fictional data).
+
 ## What was built
 
 ### Part A - deterministic fixes

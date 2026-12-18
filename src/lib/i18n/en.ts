@@ -1790,6 +1790,11 @@ export const en = {
       `${count}, ${first} to ${last}`,
     suggestionAccount: "Account",
     suggestionNext: "Next expected",
+    untrackedTitle: (name: string, cadence: string) =>
+      cadence === "YEARLY" ? `You pay ${name} every year but it isn't tracked` : `You pay ${name} monthly but it isn't tracked`,
+    untrackedTypical: "Typical amount",
+    untrackedLast: "Last charge",
+    untrackedHint: "Cadence doesn't count it ahead in your period plans until you track it.",
     goalTitle: (name: string) => `The plan for ${name} is behind its roadmap`,
     goalFollowThroughTitle: (name: string) => `${name}: planned but not yet contributed`,
     goalBehindBy: "Behind by",

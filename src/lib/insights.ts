@@ -42,7 +42,7 @@ import type { RecurringSuggestion } from "@/lib/recurring-detection";
 import type { PostingSkipReason, RecurringPostingSummary } from "@/lib/recurring-posting";
 
 import type { SpendingSignals } from "@/lib/spending-signals";
-import { recurringItemHref } from "@/lib/recurring-anchor";
+import { recurringItemHref, untrackedSubscriptionHref } from "@/lib/recurring-anchor";
 
 import type { SubscriptionReview } from "@/lib/data/ai-subscriptions";
 
@@ -348,9 +348,13 @@ export const detectAffordViability: InsightDetector = ({ dictionary, locale, aff
 };
 
 /**
- * The Recurring page's "Looks recurring" card: one insight per pattern the
- * detector currently suggests, keyed like the card's own rows (and like
- * RecurringSuggestionDismissal) by account + merchant key.
+ * The Recurring page's "Looks recurring" card and the subscription review's
+ * untracked subscriptions: one insight per pattern the detector currently
+ * suggests, keyed like the card's own rows (and like
+ * RecurringSuggestionDismissal) by account + merchant key. A subscription
+ * pattern (RecurringCandidate.subscription) is worded "You pay X monthly but
+ * it isn't tracked" and links to its row in the review's card; it is the
+ * same insight, same key - never a second item for the same charges.
  */
 export const detectRecurringSuggestions: InsightDetector = ({ dictionary, locale, recurringSuggestions }) => {
   const t = dictionary.inbox;
@@ -358,6 +362,27 @@ export const detectRecurringSuggestions: InsightDetector = ({ dictionary, locale
     const key = `${suggestion.accountId}:${suggestion.merchantKey}`;
     const first = suggestion.occurrences[0];
     const last = suggestion.occurrences[suggestion.occurrences.length - 1];
+    if (suggestion.subscription) {
+      return {
+        id: insightId({ source: "recurring_suggestion", key }),
+        source: "recurring_suggestion",
+        key,
+        severity: "advisory",
+        title: t.untrackedTitle(suggestion.name, suggestion.cadence),
+        evidence: [
+          { kind: "money", label: t.untrackedTypical, amount: suggestion.typicalAmount, currency: suggestion.currency },
+          ...(suggestion.typicalAccountAmount !== null && suggestion.accountCurrency
+            ? [{ kind: "money", label: t.untrackedTypical, amount: suggestion.typicalAccountAmount, currency: suggestion.accountCurrency } satisfies InsightEvidence]
+            : []),
+          { kind: "date", label: t.untrackedLast, date: toISODate(last.date) },
+          ...suggestion.nextDates.map((date): InsightEvidence => ({ kind: "date", label: t.suggestionNext, date: toISODate(date) })),
+          { kind: "text", label: t.suggestionAccount, value: suggestion.accountName },
+        ],
+        actionHref: untrackedSubscriptionHref(suggestion.accountId, suggestion.merchantKey),
+        dismissible: true,
+        hint: t.untrackedHint,
+      } satisfies Insight;
+    }
     return {
       id: insightId({ source: "recurring_suggestion", key }),
       source: "recurring_suggestion",
@@ -645,7 +670,7 @@ export const detectSubscriptionReview: InsightDetector = ({ dictionary, subscrip
         `overlap:${ids.join(",")}`,
         t.subscriptionOverlapTitle(group.kind),
         [{ kind: "text", label: t.subscriptionItems, value: group.items.map((item) => item.name).join(", ") }],
-        recurringItemHref(group.items[0].id),
+        group.items[0].href,
         group.why,
       );
     });

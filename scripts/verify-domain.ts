@@ -9678,15 +9678,22 @@ async function main() {
     eq("... next due 14 days after the last charge (Sep 11 -> Sep 25)", biCandidates[0]?.nextDates.map(toISODate).join(","), "2026-09-25");
 
     eq("the minimum is three occurrences", MIN_OCCURRENCES, 3);
-    eq("two charges never suggest anything", detect([organic(civilDate(2026, 7, 12), 9.99, "NETFLIX.COM"), organic(civilDate(2026, 8, 12), 9.99, "NETFLIX.COM")]).length, 0);
+    // Flipped deliberately (untracked subscriptions, 2026-12-18): two
+    // monthly charges at a known service are a subscription's and are now
+    // suggested; two charges of any other merchant still suggest nothing.
+    eq("two charges of an ordinary merchant never suggest anything", detect([organic(civilDate(2026, 7, 12), 9.99, "CORNER BAKERY"), organic(civilDate(2026, 8, 12), 9.99, "CORNER BAKERY")]).length, 0);
+    eq("... but two monthly charges at a known service are a subscription's", detect([organic(civilDate(2026, 7, 12), 9.99, "NETFLIX.COM"), organic(civilDate(2026, 8, 12), 9.99, "NETFLIX.COM")]).map((c) => `${c.cadence}:${c.subscription}`).join(","), "MONTHLY:true");
     const netflix3 = [civilDate(2026, 7, 12), civilDate(2026, 8, 12), civilDate(2026, 9, 12)].map((date) => organic(date, 9.99, "NETFLIX.COM 866-579-7172", { source: "MANUAL", categoryId: "cat-sub" }));
     const netflixCandidates = detect(netflix3);
     eq("three do", netflixCandidates.length, 1);
     eq("... as MONTHLY on the 12th, next Oct 12", `${netflixCandidates[0]?.cadence}/${netflixCandidates[0]?.anchorDays.join(",")}/${netflixCandidates[0]?.nextDates.map(toISODate).join(",")}`, "MONTHLY/12/2026-10-12");
     eq("... carrying the category the charges were filed under", netflixCandidates[0]?.categoryId, "cat-sub");
     eq("... and the manual source", netflixCandidates[0]?.detectedFrom, "MANUAL");
-    eq("a confirmed one-off is not evidence: flagging one of the three leaves two", detect([netflix3[0], netflix3[1], { ...netflix3[2], isExtraordinary: true }]).length, 0);
-    eq("a RECURRING-posted row is not evidence either", detect([netflix3[0], netflix3[1], { ...netflix3[2], source: "RECURRING" }]).length, 0);
+    // Flipped deliberately (2026-12-18): these used to expect no candidate
+    // at all; two monthly Netflix charges are now a subscription's, so what
+    // is checked is the evidence - two charges, not three.
+    eq("a confirmed one-off is not evidence: flagging one of the three leaves two", detect([netflix3[0], netflix3[1], { ...netflix3[2], isExtraordinary: true }])[0]?.occurrences.length, 2);
+    eq("a RECURRING-posted row is not evidence either", detect([netflix3[0], netflix3[1], { ...netflix3[2], source: "RECURRING" }])[0]?.occurrences.length, 2);
     eq("a flagged one-off at the same merchant does not join the evidence either", detect([...netflix3, organic(civilDate(2026, 9, 14), 9.99, "NETFLIX.COM", { isExtraordinary: true })])[0]?.occurrences.length, 3);
 
     console.log("-- what is not suggested (pure) --");
@@ -9776,10 +9783,12 @@ async function main() {
 
     const suggestions = await findRecurringSuggestions(suggestContext);
     const mine = suggestions.filter((row) => row.merchantKey.startsWith("VERIFY "));
+    // Flipped deliberately (2026-12-18): Spotify's two monthly charges are
+    // a subscription's, so they are now suggested (as one).
     eq(
-      "the four patterns are suggested, most charges first then by name; Spotify's two charges are not",
+      "the four patterns are suggested, most charges first then by name, and Spotify's two monthly charges as a subscription",
       mine.map((row) => `${row.name}:${row.cadence}:${row.occurrences.length}`).join("|"),
-      "Verify Box Blue Apron:BIWEEKLY:8|Verify Gym Planet Fitness:SEMI_MONTHLY:8|Verify Phone Claro:MONTHLY:3|Verify Stream Netflix Com:MONTHLY:3",
+      "Verify Box Blue Apron:BIWEEKLY:8|Verify Gym Planet Fitness:SEMI_MONTHLY:8|Verify Phone Claro:MONTHLY:3|Verify Stream Netflix Com:MONTHLY:3|Verify Twice Spotify:MONTHLY:2",
     );
     const gymSuggestion = mine.find((row) => row.merchantKey === "VERIFY GYM PLANET FITNESS");
     const boxSuggestion = mine.find((row) => row.merchantKey === "VERIFY BOX BLUE APRON");
@@ -9845,6 +9854,10 @@ async function main() {
         detectedFrom: "CSV" as const,
         sampleNote: "VERIFY PURE GYM",
         occurrences: [],
+        typicalAmount: 40,
+        typicalAccountAmount: null,
+        accountCurrency: null,
+        subscription: false,
       };
       // Detection reports one next-date per anchor, in anchorDays' own
       // (smaller-day-first) order - here [anchor 1's next: Nov 1, anchor
@@ -9982,6 +9995,9 @@ async function main() {
       nextDates: [civilDate(2026, 10, 12)], categoryId: null, detectedFrom: "CSV", sampleNote: "NETFLIX.COM",
       occurrences: [7, 8, 9].map((m) => ({ id: `t${m}`, date: civilDate(2026, m, 12), amount: 15.99, note: "NETFLIX.COM" })),
       accountName: "Main Checking", categoryName: null, displayAmount: 15.99, mayRepeat: null,
+      // The pre-2026-12-18 "looks recurring" wording: a pattern that is not a subscription.
+      typicalAmount: 15.99, typicalAccountAmount: null, accountCurrency: null, subscription: false, typicalDisplayAmount: 15.99,
+      prefill: { name: "Netflix Com", amount: 15.99, currency: "USD", frequency: "MONTHLY", nextDate: "2026-10-12", anchorDay: 12, categoryId: null, accountId: "acc_1", note: "NETFLIX.COM" },
     };
     const suggested = insights.detectRecurringSuggestions({ ...emptyContext, recurringSuggestions: [suggestion] });
     eq("keyed by account + merchant, the same identity the Recurring page's Dismiss uses", suggested[0].id, "recurring_suggestion:acc_1:NETFLIX COM");
@@ -10198,7 +10214,10 @@ async function main() {
     eq("not posting: keyed by the item and the skip reason, with the reason and the still-due date", `${gymInsight?.key === `${gymItem.id}:missing_account`}:${gymInsight?.evidence.map((e) => (e.kind === "text" ? e.value : e.kind === "date" ? e.date : e.amount)).slice(0, 2).join("|")}`, "true:no account set|2026-09-05");
     eq("afford: keyed by the plan and the failing period, short in Oct 1-15 on the account check", `${laptopInsight?.key === `${laptopItem.id}:2026-10-A`}:${laptopInsight?.evidence[1].kind === "text" ? laptopInsight.evidence[1].value : "?"}:${laptopInsight?.evidence[4].kind === "text" ? laptopInsight.evidence[4].value : "?"}`, "true:Oct 1-15:Verify Insight Account would end the period below its buffer");
     eq("... by the amount the tracker's own badge reports", laptopInsight?.evidence[0].kind === "money" ? laptopInsight.evidence[0].amount : -1, (() => { const t = loaded.affordRechecks.find((r) => r.itemId === laptopItem.id)!; const s = tracking.summarizeAffordViability(t.verdict); return s.status === "short" ? s.shortfall : -1; })());
-    eq("looks recurring: keyed by account + merchant key, three charges", `${netflixInsight?.key}:${netflixInsight?.evidence[2].kind === "text" ? netflixInsight.evidence[2].value : "?"}`, `${insightAccount.id}:VERIFY INSIGHT NETFLIX COM:3, Jul 12, 2026 to Sep 12, 2026`);
+    // Flipped deliberately (2026-12-18): a monthly Netflix charge is an
+    // untracked subscription, so the same insight (same key) is worded as
+    // one and shows its last charge instead of the charge count.
+    eq("looks recurring: keyed by account + merchant key; a subscription worded as untracked, with its last charge", `${netflixInsight?.key}:${netflixInsight?.title}:${netflixInsight?.evidence.find((e) => e.kind === "date")?.kind === "date" ? (netflixInsight.evidence.find((e) => e.kind === "date") as { date: string }).date : "?"}`, `${insightAccount.id}:VERIFY INSIGHT NETFLIX COM:You pay Verify Insight Netflix Com monthly but it isn't tracked:2026-09-12`);
     eq("goal: keyed by the goal, the plan period and the planning statement, behind by the page's own figure", `${goalInsight?.key === `${insightGoal.id}:2026-09-B:plan`}:${goalInsight?.evidence[0].kind === "money" ? goalInsight.evidence[0].amount : -1}`, "true:185.71");
     eq("every insight links somewhere", collected.every((i) => i.actionHref.startsWith("/")), true);
 
@@ -21063,7 +21082,7 @@ async function main() {
         const body = JSON.parse(String(init?.body)) as { system: { text: string }[]; messages: { content: string }[] };
         const system = body.system[0]?.text ?? "";
         const facts = JSON.parse(body.messages[0].content);
-        const feature = system.startsWith("You review one person's recurring subscriptions") ? "subscription_audit" : system.startsWith("You add a short note") ? "afford_advice" : "other";
+        const feature = system.startsWith("You review one person's subscriptions") ? "subscription_audit" : system.startsWith("You add a short note") ? "afford_advice" : "other";
         stubCalls.push(feature);
         const answer =
           feature === "afford_advice"
@@ -21072,6 +21091,7 @@ async function main() {
                 summary: "Two of these are video streaming services.",
                 overlaps: [{ itemIds: facts.items.map((item: { id: string }) => item.id).slice(0, 2), kind: "video streaming", why: "Both are video streaming services." }],
                 review: [{ itemId: facts.items[0].id, why: "It is worth checking whether you still use it." }],
+                untracked: (facts.untracked ?? []).map((item: { id: string }) => ({ id: item.id, why: "Worth tracking." })),
               };
         return new Response(
           JSON.stringify({ id: "msg_verify_ai", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: JSON.stringify(answer) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 900, output_tokens: 120 } }),
@@ -21118,21 +21138,25 @@ async function main() {
         eq("fix 4: the facts carry the corrected figures - spending so far and the cash low before the next pay", `${facts?.options[0].spentSoFar}:${facts?.options[0].cash?.lowestDate !== undefined}`, "5000:true");
 
         console.log("-- fix 5: the subscription review is automatic --");
-        const streamA = await prisma.recurringItem.create({ data: { name: "Verify A12 Stream One", amount: 600, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2033, 4, 2), anchorDay: 2 } });
-        const streamB = await prisma.recurringItem.create({ data: { name: "Verify A12 Stream Two", amount: 450, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2033, 4, 9), anchorDay: 9 } });
+        // In the Subscriptions category: the review reads subscriptions only (2026-12-18).
+        const a12Subs = (await prisma.category.findFirstOrThrow({ where: { name: "Subscriptions" } })).id;
+        const subsSuggestions = await import("../src/lib/data/recurring-suggestions");
+        const subsState = async (config: typeof aiOn) => subsMod.subscriptionReviewState("en", config, await subsSuggestions.findRecurringSuggestions(aContext as never));
+        const streamA = await prisma.recurringItem.create({ data: { name: "Verify A12 Stream One", amount: 600, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2033, 4, 2), anchorDay: 2, categoryId: a12Subs } });
+        const streamB = await prisma.recurringItem.create({ data: { name: "Verify A12 Stream Two", amount: 450, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2033, 4, 9), anchorDay: 9, categoryId: a12Subs } });
         const subsBefore = stubCalls.length;
-        eq("fix 5: AI off - the card and the Inbox get nothing, and no request is made", `${(await subsMod.subscriptionReviewState("en", aiOff)).status}:${(await subsMod.getSubscriptionAudit(aContext as never, aiOff)).ok}:${stubCalls.length - subsBefore}`, "off:false:0");
-        eq("fix 5: a set with no review yet reads as missing on render, with no request", `${(await subsMod.subscriptionReviewState("en", aiOn)).status}:${stubCalls.length - subsBefore}`, "missing:0");
+        eq("fix 5: AI off - the card and the Inbox get nothing, and no request is made", `${(await subsState(aiOff)).status}:${(await subsMod.getSubscriptionAudit(aContext as never, aiOff)).ok}:${stubCalls.length - subsBefore}`, "off:false:0");
+        eq("fix 5: a set with no review yet reads as missing on render, with no request", `${(await subsState(aiOn)).status}:${stubCalls.length - subsBefore}`, "missing:0");
         const reviewed = await subsMod.getSubscriptionAudit(aContext as never, aiOn);
         eq("fix 5: the daily step (or the card's one request) asks once", `${reviewed.ok}:${stubCalls.length - subsBefore}`, "true:1");
-        const ready = await subsMod.subscriptionReviewState("en", aiOn);
+        const ready = await subsState(aiOn);
         eq("fix 5: no request on page render when a cached result exists", `${ready.status}:${stubCalls.length - subsBefore}`, "ready:1");
         const again5 = await subsMod.getSubscriptionAudit(aContext as never, aiOn);
         eq("fix 5: the next daily run reuses the review while the set is unchanged", `${again5.ok}:${stubCalls.length - subsBefore}`, "true:1");
         const inboxItems = insightsMod.detectSubscriptionReview({ dictionary: dictionaryFor("en"), locale: "en", displayCurrency: "DOP", recurringPosting: null, recurringPostingFailure: null, affordRechecks: [], recurringSuggestions: [], goalRoadmaps: [], goalForecasts: [], subscriptionReview: ready.status === "ready" ? ready.review : null });
         eq("fix 5: each finding is a dismissible Inbox item linking to the recurring item", inboxItems.map((i) => `${i.source}|${i.key.split(":")[0]}|${i.dismissible}|${i.actionHref.startsWith("/recurring#recurring-item-")}`).join(";"), "subscription_review|overlap|true|true;subscription_review|review|true|true");
         await prisma.recurringItem.update({ where: { id: streamB.id }, data: { amount: 500 } });
-        eq("fix 5: an edited subscription changes the set - missing again on render", `${(await subsMod.subscriptionReviewState("en", aiOn)).status}:${stubCalls.length - subsBefore}`, "missing:1");
+        eq("fix 5: an edited subscription changes the set - missing again on render", `${(await subsState(aiOn)).status}:${stubCalls.length - subsBefore}`, "missing:1");
         await subsMod.getSubscriptionAudit(aContext as never, aiOn);
         eq("fix 5: ... and the set change makes one new request", stubCalls.length - subsBefore, 2);
         void streamA;
@@ -21268,6 +21292,228 @@ async function main() {
     eq("Inbox wording: a skipped id rejects the answer; an item inventing a figure keeps the app's own text, one citing the evidence keeps the AI's",
       `${inbox.validateInboxWording({ items: [], order: [] }, items)}|${inbox.validateInboxWording(good, items)}|${inbox.usableInboxWording(good, items).length}|${inbox.usableInboxWording(invented, items).length}`,
       "ids|null|1|0");
+  }
+
+  console.log("\n== subscriptions: the review reads subscriptions only; untracked subscriptions (2026-12-18) ==");
+  {
+    // Fictional merchants and figures only.
+    const kind = await import("../src/lib/subscription-kind");
+    const det = await import("../src/lib/recurring-detection");
+    const sugg = await import("../src/lib/data/recurring-suggestions");
+    const subsData = await import("../src/lib/data/ai-subscriptions");
+    const subsAi = await import("../src/lib/ai/subscription-audit");
+    const insightsLib = await import("../src/lib/insights");
+    const insightsData = await import("../src/lib/data/insights");
+    const budgetLib = await import("../src/lib/llm/budget");
+    const recurringData = await import("../src/lib/data/recurring");
+    const { recurringSchema: subsRecurringSchema } = await import("../src/lib/validation");
+    const { getDictionary: subsDictionary } = await import("../src/lib/i18n");
+    const { addDays: subsAddDays } = await import("../src/lib/date");
+    type Row = import("../src/lib/recurring-detection").DetectableTransaction;
+
+    console.log("-- which recurring items are subscriptions (pure) --");
+    const item = (extra: Partial<import("../src/lib/subscription-kind").SubscriptionCandidateItem>) => ({ name: "Streamora", note: null, kind: "SUBSCRIPTION", categoryName: "Subscriptions", remainingOccurrences: null, fromAfford: false, isTaxedTransfer: false, ...extra });
+    eq("a streaming service in Subscriptions is one", kind.isSubscriptionItem(item({})), true);
+    eq("... so is one named as a known service with no category, and a gym membership", `${kind.isSubscriptionItem(item({ name: "Netflix", categoryName: null }))}:${kind.isSubscriptionItem(item({ name: "Gimnasio Ficticio membresía", categoryName: null }))}`, "true:true");
+    eq("an installment plan (a payment count) never is, even in Subscriptions", kind.isSubscriptionItem(item({ name: "Laptop Ficticia", remainingOccurrences: 6 })), false);
+    eq("nor a plan recorded from Afford", kind.isSubscriptionItem(item({ fromAfford: true })), false);
+    eq("nor a twice-a-month transfer to family (taxed transfer, or named MB a / Transferencia)", `${kind.isSubscriptionItem(item({ name: "Familia Ficticia", isTaxedTransfer: true }))}:${kind.isSubscriptionItem(item({ name: "MB a Ana Ficticia" }))}:${kind.isSubscriptionItem(item({ name: "Transferencia mamá" }))}`, "false:false:false");
+    eq("nor bank fees or taxes", `${kind.isSubscriptionItem(item({ name: "Comisión manejo de cuenta" }))}:${kind.isSubscriptionItem(item({ name: "Monthly service fee" }))}:${kind.isSubscriptionItem(item({ name: "Impuesto DGII 0.15%" }))}`, "false:false:false");
+    eq("nor an item with no sign of a service (rent in Bills)", kind.isSubscriptionItem(item({ name: "Alquiler", categoryName: "Bills" })), false);
+    eq("nor a goal contribution", kind.isSubscriptionItem(item({ kind: "CONTRIBUTION" })), false);
+
+    console.log("-- untracked subscription shapes (pure) --");
+    let nextId = 0;
+    const charge = (date: Date, amount: number, note: string, extra: Partial<Row> = {}): Row => ({
+      id: `subs-${(nextId += 1)}`, date, amount, currency: "DOP", type: "EXPENSE", source: "CSV", accountId: "card", categoryId: null, note, externalId: null, isExtraordinary: false, accountAmount: amount, accountCurrency: "DOP", ...extra,
+    });
+    // Entered in dollars on a peso card: the dollars repeat, the pesos move with each month's rate.
+    const usd = (date: Date, dop: number, note = "NOVAMIND AI PLAN") => charge(date, 20, note, { currency: "USD", accountAmount: dop, accountCurrency: "DOP", source: "MANUAL" });
+    const subsToday = civilDate(2034, 6, 20);
+    const subsCats = new Set(["cat-subs"]);
+    const run = (transactions: Row[], extra: Partial<Parameters<typeof det.detectRecurringPatterns>[0]> = {}) =>
+      det.detectRecurringPatterns({ transactions, trackedItems: [], dismissed: [], today: subsToday, subscriptionCategoryIds: subsCats, ...extra });
+
+    const fx = run([usd(civilDate(2034, 4, 3), 1178.4), usd(civilDate(2034, 5, 3), 1236.2)]);
+    eq("a monthly dollar subscription whose peso figure swings with the rate is found after two charges", fx.map((c) => `${c.name}:${c.cadence}:${c.subscription}:${c.currency} ${c.amount}`).join("|"), "Novamind Ai Plan:MONTHLY:true:USD 20");
+    eq("... its typical amount in dollars and in the card's pesos, next due Jul 3 (Jun 3 is before today, Jun 20)", `${fx[0]?.typicalAmount}:${fx[0]?.typicalAccountAmount} ${fx[0]?.accountCurrency}:${fx[0]?.nextDates.map(toISODate).join(",")}`, "20:1207.3 DOP:2034-07-03");
+    const mixed = run([usd(civilDate(2034, 3, 3), 1178.4), charge(civilDate(2034, 4, 3), 1236.2, "NOVAMIND AI PLAN"), charge(civilDate(2034, 5, 3), 1199.5, "NOVAMIND AI PLAN")]);
+    eq("entered once in dollars and brought from the bank twice in pesos: still one series, compared in pesos (it used to split by currency)", mixed.map((c) => `${c.cadence}:${c.occurrences.length}:${c.currency}:${c.subscription}`).join("|"), "MONTHLY:3:DOP:true");
+    eq("pesos only, swinging about 5% month to month, in Subscriptions: one monthly subscription", run([1178.4, 1236.2, 1199.5].map((dop, i) => charge(civilDate(2034, 3 + i, 9), dop, "PAGO CLOUDNOTE", { categoryId: "cat-subs" }))).map((c) => `${c.cadence}:${c.subscription}`).join(","), "MONTHLY:true");
+    eq("... but 20% apart (about 9% either side of their middle) they are not one bill: the band is about 8% either side", run([1000, 1200].map((dop, i) => charge(civilDate(2034, 4 + i, 9), dop, "PAGO CLOUDNOTE", { categoryId: "cat-subs" }))).length, 0);
+    const small = run([charge(civilDate(2034, 4, 14), 349, "TELESTREAM MINI", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 14), 349, "TELESTREAM MINI", { categoryId: "cat-subs" })]);
+    eq("a small monthly peso subscription in Subscriptions, two charges", small.map((c) => `${c.cadence}:${c.amount} ${c.currency}:${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join("|"), "MONTHLY:349 DOP:true:2034-07-14");
+    const yearly = run([charge(civilDate(2033, 2, 11), 99, "GAMEVAULT ANNUAL", { categoryId: "cat-subs", currency: "USD", accountAmount: 5900, accountCurrency: "DOP" }), charge(civilDate(2034, 2, 11), 99, "GAMEVAULT ANNUAL", { categoryId: "cat-subs", currency: "USD", accountAmount: 6050, accountCurrency: "DOP" })]);
+    eq("a yearly subscription, two charges a year apart (three yearly charges used to take three years)", yearly.map((c) => `${c.cadence}:${c.subscription}:${c.nextDates.map(toISODate).join(",")}`).join("|"), "YEARLY:true:2035-02-11");
+    eq("a one-off purchase at a service is nothing", run([charge(civilDate(2034, 5, 20), 2500, "NETFLIX GIFT CARD", { categoryId: "cat-subs" })]).length, 0);
+    eq("a merchant charged twice in one month is no monthly subscription", run([charge(civilDate(2034, 5, 3), 349, "TELESTREAM MINI", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 20), 349, "TELESTREAM MINI", { categoryId: "cat-subs" })]).length, 0);
+    eq("two similar charges a month apart at a shop where other things are bought too are not a subscription", run([charge(civilDate(2034, 4, 8), 349, "TIENDA FICTICIA", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 8), 349, "TIENDA FICTICIA", { categoryId: "cat-subs" }), charge(civilDate(2034, 5, 15), 2890, "TIENDA FICTICIA", { categoryId: "cat-subs" })]).length, 0);
+    eq("two monthly charges at an ordinary merchant (no subscription sign) are still nothing", run([charge(civilDate(2034, 4, 8), 349, "COLMADO FICTICIO"), charge(civilDate(2034, 5, 8), 349, "COLMADO FICTICIO")]).length, 0);
+    eq("anything with an active recurring item is ignored; a paused one does not count", `${run([usd(civilDate(2034, 4, 3), 1178.4), usd(civilDate(2034, 5, 3), 1236.2)], { trackedItems: [{ name: "Novamind AI", amount: 20, currency: "USD", accountId: "card", categoryId: null, active: true }] }).length}:${run([usd(civilDate(2034, 4, 3), 1178.4), usd(civilDate(2034, 5, 3), 1236.2)], { trackedItems: [{ name: "Novamind AI", amount: 20, currency: "USD", accountId: "card", categoryId: null, active: false }] }).length}`, "0:1");
+    const transfers = [3, 4, 5].map((m) => charge(civilDate(2034, m, 1), 5000, "MB a Familia Ficticia", { categoryId: "cat-subs", isTaxedTransfer: true }));
+    eq("a monthly transfer to a person is never a subscription: two of them suggest nothing, three are only 'looks recurring'", `${run(transfers.slice(1)).length}:${run(transfers).map((c) => `${c.cadence}:${c.subscription}`).join(",")}`, "0:MONTHLY:false");
+    eq("a monthly bank fee is never one either", run([3, 4, 5].map((m) => charge(civilDate(2034, m, 28), 175, "CARGO POR MANEJO DE CUENTA", { categoryId: "cat-subs" }))).map((c) => c.subscription).join(","), "false");
+    eq("a weekly pattern stays 'looks recurring', never a subscription", run([1, 8, 15].map((d) => charge(civilDate(2034, 6, d), 300, "LAVANDERIA FICTICIA", { categoryId: "cat-subs" }))).map((c) => `${c.cadence}:${c.subscription}`).join(","), "WEEKLY:false");
+
+    console.log("-- the database side: review feed, Track it, Not a subscription, Inbox agreement --");
+    const subsCategory = await prisma.category.findFirstOrThrow({ where: { name: "Subscriptions" } });
+    const billsCategory = await prisma.category.findFirst({ where: { name: "Bills" } });
+    const card = await prisma.account.create({ data: { name: "Verify Subs Card", currency: "DOP", type: "CHECKING" } });
+    const subsContext = { displayCurrency: "DOP" as const, language: "en" as const, rates, today: subsToday, currentPeriod: periodForDate(subsToday) };
+    const tx = (date: Date, amount: number, note: string, extra: Record<string, unknown> = {}) => ({ date, amount, currency: "DOP", type: "EXPENSE" as const, accountId: card.id, source: "CSV" as const, note, ...extra });
+    const createdItems: string[] = [];
+    try {
+      await prisma.transaction.createMany({
+        data: [
+          // The dollar AI subscription: entered in USD, stored in pesos at each month's rate.
+          tx(civilDate(2034, 4, 3), 1178.4, "VERIFY SUBS NOVAMIND AI", { source: "MANUAL", originalAmount: 20, originalCurrency: "USD", rate: 58.92 }),
+          tx(civilDate(2034, 5, 3), 1236.2, "VERIFY SUBS NOVAMIND AI", { source: "MANUAL", originalAmount: 20, originalCurrency: "USD", rate: 61.81 }),
+          // A small peso streaming charge and a game subscription, filed under Subscriptions.
+          tx(civilDate(2034, 4, 14), 349, "VERIFY SUBS TELESTREAM", { categoryId: subsCategory.id }),
+          tx(civilDate(2034, 5, 14), 349, "VERIFY SUBS TELESTREAM", { categoryId: subsCategory.id }),
+          tx(civilDate(2034, 4, 22), 890, "VERIFY SUBS GAMEPASSO", { categoryId: subsCategory.id }),
+          tx(civilDate(2034, 5, 22), 890, "VERIFY SUBS GAMEPASSO", { categoryId: subsCategory.id }),
+          // A weekly pattern: stays under Looks recurring.
+          ...[1, 8, 15].map((d) => tx(civilDate(2034, 6, d), 300, "VERIFY SUBS LAVANDERIA")),
+          // A one-off.
+          tx(civilDate(2034, 6, 2), 4500, "VERIFY SUBS TIENDA"),
+        ],
+      });
+      // What the review must never read, beside real subscriptions (one paused).
+      const mk = async (data: Record<string, unknown>) => {
+        const row = await prisma.recurringItem.create({ data: { amount: 1000, currency: "DOP", frequency: "MONTHLY", kind: "SUBSCRIPTION", nextDate: civilDate(2034, 7, 1), anchorDay: 1, accountId: card.id, ...data } as never });
+        createdItems.push(row.id);
+        return row;
+      };
+      await mk({ name: "Verify Subs Laptop Plan", remainingOccurrences: 6, categoryId: subsCategory.id, amount: 8500 });
+      await mk({ name: "Verify Subs Familia", frequency: "SEMI_MONTHLY", anchorDay: 1, secondAnchorDay: 16, isTaxedTransfer: true, amount: 6000 });
+      await mk({ name: "Verify Subs Comisión manejo", categoryId: billsCategory?.id ?? null, amount: 175 });
+      await mk({ name: "Verify Subs Impuesto DGII", amount: 90 });
+      await mk({ name: "Verify Subs StreamOne", categoryId: subsCategory.id, amount: 650 });
+      await mk({ name: "Verify Subs TuneBox", categoryId: subsCategory.id, amount: 420 });
+      const paused = await mk({ name: "Verify Subs CloudVault", categoryId: subsCategory.id, amount: 300, active: false, note: "VERIFY SUBS CLOUDVAULT" });
+      await prisma.$executeRaw`UPDATE "RecurringItem" SET "updatedAt" = ${civilDate(2034, 5, 1)} WHERE "id" = ${paused.id}`;
+      await prisma.transaction.create({ data: tx(civilDate(2034, 6, 5), 300, "VERIFY SUBS CLOUDVAULT") });
+
+      const reviewed = (await subsData.loadReviewedSubscriptions()).filter((row) => row.name.startsWith("Verify Subs"));
+      eq("the review is fed subscriptions only - never the installment plan, the family transfer, the bank fee or the tax; the paused one as context",
+        reviewed.map((row) => `${row.name}${row.active ? "" : " (paused)"}`).sort().join("|"), "Verify Subs CloudVault (paused)|Verify Subs StreamOne|Verify Subs TuneBox");
+
+      const all = await sugg.findRecurringSuggestions(subsContext);
+      const mine = all.filter((row) => row.merchantKey.startsWith("VERIFY SUBS"));
+      const untracked = mine.filter((row) => row.subscription);
+      eq("detection finds the three untracked subscriptions (the dollar one, the small peso one, the game one) and the paused one still charging is not among them (one charge)",
+        untracked.map((row) => `${row.name}:${row.cadence}:${row.currency}`).sort().join("|"), "Verify Subs Gamepasso:MONTHLY:DOP|Verify Subs Novamind Ai:MONTHLY:USD|Verify Subs Telestream:MONTHLY:DOP");
+      eq("the weekly pattern stays under Looks recurring; the one-off is nowhere", mine.filter((row) => !row.subscription).map((row) => `${row.name}:${row.cadence}`).join("|"), "Verify Subs Lavanderia:WEEKLY");
+
+      const facts = await subsData.loadSubscriptionAuditFacts(subsContext as never);
+      const factNames = (facts?.items ?? []).map((row) => row.name);
+      eq("the facts sent to the model hold no installment plan, transfer, fee or tax",
+        ["Verify Subs Laptop Plan", "Verify Subs Familia", "Verify Subs Comisión manejo", "Verify Subs Impuesto DGII"].some((name) => factNames.includes(name)), false);
+      const cloud = facts?.items.find((row) => row.name === "Verify Subs CloudVault");
+      eq("the paused one is marked paused, with the charge after its pause ('paused but still charging')", `${cloud?.paused}:${cloud?.chargedWhilePaused}`, "true:2034-06-05");
+      eq("... and left out of the monthly total", facts?.monthlyTotal === round2((facts?.items ?? []).filter((row) => !row.paused).reduce((sum, row) => sum + row.monthly, 0)), true);
+      eq("the untracked subscriptions are in the facts too, each with typical amount, last charge and next date",
+        (facts?.untracked ?? []).filter((row) => row.name.startsWith("Verify Subs")).map((row) => `${row.name}:${row.typical} ${row.currency}:${row.lastCharge}:${row.nextExpected}`).sort().join("|"),
+        "Verify Subs Gamepasso:890 DOP:2034-05-22:2034-06-22|Verify Subs Novamind Ai:20 USD:2034-05-03:2034-07-03|Verify Subs Telestream:349 DOP:2034-05-14:2034-07-14");
+
+      const nova = untracked.find((row) => row.merchantKey === "VERIFY SUBS NOVAMIND AI")!;
+      eq("Track it prefill: name, the typical dollars, cadence, next date, category, account and the charges' note",
+        JSON.stringify(nova.prefill), JSON.stringify({ name: "Verify Subs Novamind Ai", amount: 20, currency: "USD", frequency: "MONTHLY", nextDate: "2034-07-03", anchorDay: 3, categoryId: null, accountId: card.id, note: "VERIFY SUBS NOVAMIND AI" }));
+      const tele = untracked.find((row) => row.merchantKey === "VERIFY SUBS TELESTREAM")!;
+      eq("... the peso one keeps its Subscriptions category", `${tele.prefill.amount} ${tele.prefill.currency}:${tele.prefill.categoryId === subsCategory.id}:${tele.prefill.nextDate}`, "349 DOP:true:2034-07-14");
+      eq("Track it shows the typical amount in the card's pesos and the dollars charged", `${nova.typicalAccountAmount} ${nova.accountCurrency}:${nova.typicalAmount} ${nova.currency}`, "1207.3 DOP:20 USD");
+
+      // Inbox and Recurring agree: each untracked subscription is one Inbox item, worded as such, linking to its row.
+      const inboxNow = await insightsData.collectInsightState({ ...subsContext, bufferPercent: 10, bufferFloorAmount: 0, bufferFloorCurrency: "DOP" } as never);
+      const inboxKeys = inboxNow.insights.filter((i) => i.source === "recurring_suggestion" && i.key.includes("VERIFY SUBS"));
+      const recurringUntrackedKeys = untracked.map((row) => `${row.accountId}:${row.merchantKey}`).sort();
+      eq("Inbox and Recurring agree: one Inbox item per untracked subscription, under the one suggestion key (no duplicate items)",
+        `${inboxKeys.filter((i) => i.title.includes("isn't tracked")).map((i) => i.key).sort().join(",") === recurringUntrackedKeys.join(",")}:${new Set(inboxNow.insights.map((i) => i.id)).size === inboxNow.insights.length}`, "true:true");
+      const novaInbox = inboxKeys.find((i) => i.key.endsWith("VERIFY SUBS NOVAMIND AI"));
+      eq("... worded 'You pay X monthly but it isn't tracked', dismissible, linking to its row in the review card",
+        `${novaInbox?.title}|${novaInbox?.dismissible}|${novaInbox?.actionHref}`, `You pay Verify Subs Novamind Ai monthly but it isn't tracked|true|/recurring#untracked-${card.id}-verify-subs-novamind-ai`);
+      eq("... the weekly pattern keeps its 'looks recurring' item", inboxKeys.filter((i) => i.title.endsWith("looks recurring")).map((i) => i.key.split(":")[1]).join(","), "VERIFY SUBS LAVANDERIA");
+      eq("in Spanish too", insightsLib.detectRecurringSuggestions({ dictionary: subsDictionary("es"), locale: "es", displayCurrency: "DOP", recurringPosting: null, recurringPostingFailure: null, affordRechecks: [], recurringSuggestions: [nova], goalRoadmaps: [], goalForecasts: [] })[0]?.title, "Pagas Verify Subs Novamind Ai cada mes pero no lo tienes registrado");
+
+      console.log("-- the AI review through the stubbed API --");
+      const aiOnSubs = budgetLib.readBudgetConfig({ ANTHROPIC_API_KEY: "verify-stub-key" });
+      const aiOffSubs = budgetLib.readBudgetConfig({ AI_ENABLED: "false", ANTHROPIC_API_KEY: "verify-stub-key" });
+      const seen: { items: string[]; untracked: string[] }[] = [];
+      const realFetchSubs = globalThis.fetch;
+      const previousKeySubs = process.env.ANTHROPIC_API_KEY;
+      process.env.ANTHROPIC_API_KEY = "verify-stub-key";
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (!url.startsWith("https://api.anthropic.com/v1/messages")) throw new Error(`verify: blocked request to ${url}`);
+        const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+        const f = JSON.parse(body.messages[0].content) as { items: { id: string; name: string }[]; untracked: { id: string; name: string; perMonth: string }[] };
+        seen.push({ items: f.items.map((i) => i.name), untracked: f.untracked.map((i) => i.name) });
+        const answer = { summary: "Two of your services do the same job.", overlaps: [], review: [], untracked: f.untracked.map((u) => ({ id: u.id, why: `About ${u.perMonth} a month.` })).reverse() };
+        return new Response(JSON.stringify({ id: "msg_verify_subs", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: JSON.stringify(answer) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 700, output_tokens: 90 } }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+      try {
+        const before = seen.length;
+        const state = async (config: typeof aiOnSubs) => subsData.subscriptionReviewState("en", config, await sugg.findRecurringSuggestions(subsContext));
+        eq("AI off: nothing for the card's AI part, no request", `${(await state(aiOffSubs)).status}:${(await subsData.getSubscriptionAudit(subsContext as never, aiOffSubs)).ok}:${seen.length - before}`, "off:false:0");
+        eq("a new set reads as missing on render, with no request", `${(await state(aiOnSubs)).status}:${seen.length - before}`, "missing:0");
+        const asked = await subsData.getSubscriptionAudit(subsContext as never, aiOnSubs);
+        eq("the card's one request (or the daily step) asks once", `${asked.ok}:${seen.length - before}`, "true:1");
+        eq("the model is never fed the installment plan, the transfer, the fee or the tax; it gets the untracked ones",
+          `${seen[seen.length - 1].items.some((n) => /Laptop Plan|Familia|Comisión|Impuesto/.test(n))}:${seen[seen.length - 1].untracked.filter((n) => n.startsWith("Verify Subs")).sort().join(",")}`, "false:Verify Subs Gamepasso,Verify Subs Novamind Ai,Verify Subs Telestream");
+        const ready = await state(aiOnSubs);
+        eq("no request on render when the cached review exists", `${ready.status}:${seen.length - before}`, "ready:1");
+        eq("the review's untracked lines come back keyed like the suggestions, in the model's order", ready.status === "ready" ? ready.review.untracked.filter((u) => u.key.includes("VERIFY SUBS")).length : -1, 3);
+        eq("its findings add no Inbox item for the untracked ones (they are the suggestions' own items)", insightsLib.detectSubscriptionReview({ dictionary: subsDictionary("en"), locale: "en", displayCurrency: "DOP", recurringPosting: null, recurringPostingFailure: null, affordRechecks: [], recurringSuggestions: [], goalRoadmaps: [], goalForecasts: [], subscriptionReview: ready.status === "ready" ? ready.review : null }).length, 0);
+        eq("the daily step reuses it while nothing changed", `${(await subsData.getSubscriptionAudit(subsContext as never, aiOnSubs)).ok}:${seen.length - before}`, "true:1");
+
+        // Track it: the dialog's save, through the form's own schema - the owner confirms; then it is tracked.
+        const form = subsRecurringSchema.safeParse({ ...nova.prefill, amount: String(nova.prefill.amount), anchorDay: String(nova.prefill.anchorDay), kind: "SUBSCRIPTION", categoryId: nova.prefill.categoryId ?? "none", accountId: nova.prefill.accountId, note: nova.prefill.note ?? "", active: "true" });
+        if (!form.success) throw new Error(`Track it form rejected: ${form.error.issues[0]?.message}`);
+        const { id: _formId, updatedAt: _formUpdated, ...formValues } = form.data;
+        const tracked = await recurringData.createRecurringItem(formValues);
+        if (tracked.ok) createdItems.push(tracked.id);
+        const afterTrack = await sugg.findRecurringSuggestions(subsContext);
+        eq("after Track it is saved, the subscription is no longer untracked (Recurring) - nothing was created before the save", `${tracked.ok}:${afterTrack.some((row) => row.merchantKey === "VERIFY SUBS NOVAMIND AI")}`, "true:false");
+        eq("the untracked list changed: missing on render with no request, then one new request", `${(await state(aiOnSubs)).status}:${seen.length - before}`, "missing:1");
+        await subsData.getSubscriptionAudit(subsContext as never, aiOnSubs);
+        eq("... one new request", seen.length - before, 2);
+
+        // Not a subscription: dismissed for good.
+        await sugg.dismissRecurringSuggestion({ accountId: card.id, merchantKey: "VERIFY SUBS GAMEPASSO" });
+        await prisma.transaction.create({ data: tx(civilDate(2034, 6, 22), 890, "VERIFY SUBS GAMEPASSO", { categoryId: subsCategory.id }) });
+        const afterDismiss = await sugg.findRecurringSuggestions(subsContext);
+        await insightsData.pruneInsightDismissals(subsAddDays(new Date(), 400));
+        const inboxAfter = await insightsData.collectInsightState({ ...subsContext, bufferPercent: 10, bufferFloorAmount: 0, bufferFloorCurrency: "DOP" } as never);
+        eq("Not a subscription stays dismissed - a third charge, the Inbox's dismissal clean-up a year on, Recurring and the Inbox alike",
+          `${afterDismiss.some((row) => row.merchantKey === "VERIFY SUBS GAMEPASSO")}:${inboxAfter.insights.some((i) => i.key.endsWith("VERIFY SUBS GAMEPASSO"))}`, "false:false");
+        eq("... while the other untracked one is still in both", `${afterDismiss.filter((row) => row.subscription && row.merchantKey.startsWith("VERIFY SUBS")).map((row) => row.name).join(",")}:${inboxAfter.insights.filter((i) => i.key.includes("VERIFY SUBS") && i.title.includes("isn't tracked")).length}`, "Verify Subs Telestream:1");
+
+        console.log("-- the review's validator (pure) --");
+        const vFacts = { language: "en" as const, currency: "DOP", monthlyTotal: 1070, items: [{ id: "i1", name: "StreamOne", monthly: 650, frequency: "MONTHLY", category: "Subscriptions", months: 3, priceChange: null }], untracked: [{ id: "u1", name: "Telestream", frequency: "MONTHLY", typical: 349, currency: "DOP", monthly: 349, lastCharge: "2034-05-14", nextExpected: "2034-06-14", charges: 2 }] };
+        eq("an untracked id it was not given is rejected; an overlap may join a tracked and an untracked one; an invented figure is rejected",
+          `${subsAi.validateSubscriptionAudit({ summary: "Fine.", overlaps: [], review: [], untracked: [{ id: "u9", why: "x" }] }, vFacts)}|${subsAi.validateSubscriptionAudit({ summary: "Two video services.", overlaps: [{ itemIds: ["i1", "u1"], kind: "video streaming", why: "Both stream video." }], review: [], untracked: [{ id: "u1", why: "About RD$349.00 a month." }] }, vFacts)}|${subsAi.validateSubscriptionAudit({ summary: "Fine.", overlaps: [], review: [], untracked: [{ id: "u1", why: "You would save RD$4,188 a year." }] }, vFacts)?.startsWith("numbers:")}`,
+          "untracked ids|null|true");
+      } finally {
+        globalThis.fetch = realFetchSubs;
+        if (previousKeySubs === undefined) delete process.env.ANTHROPIC_API_KEY;
+        else process.env.ANTHROPIC_API_KEY = previousKeySubs;
+      }
+    } finally {
+      await prisma.recurringSuggestionDismissal.deleteMany({ where: { accountId: card.id } });
+      await prisma.recurringItem.deleteMany({ where: { id: { in: createdItems } } });
+      await prisma.transaction.deleteMany({ where: { accountId: card.id } });
+      await prisma.account.delete({ where: { id: card.id } });
+    }
+
+    console.log("-- Afford advice reads plainly (pure) --");
+    const affordMod = await import("../src/lib/ai/afford-advice");
+    const plainOption = { id: "current", kind: "current" as const, change: {}, accountName: "Checking", firstDate: "2033-03-25", lastDate: "2033-03-25", installments: 1, perPayment: 4000, outcome: "fits" as const, overPlan: null, periodsOverPlan: 0, cannotPay: null, goalMoneyTaken: 0, largestFit: null, largestPayable: null };
+    const plainFacts = { language: "en" as const, purchase: "Verify desk", total: 4000, currency: "DOP", displayCurrency: "DOP", options: [plainOption, { ...plainOption, id: "later", kind: "later" as const, firstDate: "2033-04-05", lastDate: "2033-04-05" }], goals: [] };
+    eq("the robotic note from live is rejected as meta-talk (nothing shows rather than it)", affordMod.validateAffordAdvice({ recommendation: "current", text: "Of the options that fit, it is the single payment that finishes earliest after the current date, with no goal money taken. Go ahead." }, plainFacts), "meta");
+    eq("a plain note passes", affordMod.validateAffordAdvice({ recommendation: "current", text: "Go ahead and pay it on Mar 25. Checking covers it without touching your budgets." }, plainFacts), null);
+    eq("goal savings reach the prompt only when the payments take some (so 'no goal money taken' has nothing to repeat)", `${affordMod.affordFactsForPrompt(plainFacts).options[0].goalMoneyTaken}:${affordMod.affordFactsForPrompt({ ...plainFacts, options: [{ ...plainOption, goalMoneyTaken: 1500 }] }).options[0].goalMoneyTaken}`, `null:${(await import("../src/lib/currency")).formatMoney(1500, "DOP")}`);
+    eq("the prompt leads with what to do and bans the meta words", `${affordMod.AFFORD_ADVICE_SYSTEM.includes("Lead with what to do and the reason")}:${affordMod.AFFORD_ADVICE_SYSTEM.includes("the current date")}`, "true:true");
   }
 
   console.log("\n== cleanup ==");

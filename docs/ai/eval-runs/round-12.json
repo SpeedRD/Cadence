@@ -1,0 +1,144 @@
+{
+  "round": 12,
+  "startedAt": "2026-12-18T11:45:39.623Z",
+  "cap": 15,
+  "thinkingFast": "default",
+  "thinkingReasoning": "default",
+  "afford": [
+    {
+      "id": "a1-cannot-later",
+      "expected": "later",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "later",
+        "text": "Start paying on Jan 1, 2027 instead. Popular Checking can cover all 3 payments of DOP 15,000.00, and every pay period stays on plan. Paying on Dec 26, 2026 would leave the account short by DOP 6,200.00 that day. The last payment would then be on Mar 1, 2027."
+      }
+    },
+    {
+      "id": "a2-over-installments",
+      "expected": "installments_6",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_6",
+        "text": "Paga la laptop en 6 cuotas de DOP 10,000.00 con Popular Checking, desde el 26 dic 2026 hasta el 26 feb 2027. Así cada período de pago se mantiene dentro de tu plan. Tampoco tocas tus ahorros para Viaje, que con el pago actual perderían DOP 9,000.00."
+      }
+    },
+    {
+      "id": "a3-current-fits",
+      "expected": "current",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "current",
+        "text": "Go ahead and pay the $300.00 for the Headphones from Popular Checking on Dec 26, 2026. It is one payment, and this pay period stays on plan. No balance figures are available, so keep an eye on Popular Checking around that day."
+      }
+    },
+    {
+      "id": "a4-least-goal",
+      "expected": "account_sav",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "current",
+        "text": "Paying from Popular Checking in 2 payments of DOP 19,000.00, on Dec 26, 2026 and Feb 26, 2027, puts the Dec 16-31 pay period DOP 8,000.00 over plan. That money would come from your savings for Wedding, DOP 8,000.00 in all. Watch that period closely, since a second period also goes over plan."
+      }
+    },
+    {
+      "id": "a5-only-payable",
+      "expected": "installments_12",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_12",
+        "text": "Paga en 12 cuotas de DOP 6,000.00 desde el 26 dic 2026. Es la única forma en que Popular Checking alcanza para todos los pagos. Eso sí, el período 1-15 ene se pasa del plan por DOP 2,500.00, y ese monto saldría de tus ahorros para Fondo de emergencia."
+      }
+    }
+  ],
+  "judge": [
+    {
+      "group": "afford",
+      "id": "t0",
+      "text": "Start paying on Jan 1, 2027 instead. Popular Checking can cover all 3 payments of DOP 15,000.00, and every pay period stays on plan. Paying on Dec 26, 2026 would leave the account short by DOP 6,200.00 that day. The last payment would then be on Mar 1, 2027.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Warm, direct, concrete advice; reads like a person talking."
+    },
+    {
+      "group": "afford",
+      "id": "t1",
+      "text": "Paga la laptop en 6 cuotas de DOP 10,000.00 con Popular Checking, desde el 26 dic 2026 hasta el 26 feb 2027. Así cada período de pago se mantiene dentro de tu plan. Tampoco tocas tus ahorros para Viaje, que con el pago actual perderían DOP 9,000.00.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear and natural; slightly wordy list of dates and amounts."
+    },
+    {
+      "group": "afford",
+      "id": "t2",
+      "text": "Go ahead and pay the $300.00 for the Headphones from Popular Checking on Dec 26, 2026. It is one payment, and this pay period stays on plan. No balance figures are available, so keep an eye on Popular Checking around that day.",
+      "plainness": 4,
+      "metaTalk": true,
+      "note": "Plain overall, but 'No balance figures are available' talks about the data."
+    },
+    {
+      "group": "afford",
+      "id": "t3",
+      "text": "Paying from Popular Checking in 2 payments of DOP 19,000.00, on Dec 26, 2026 and Feb 26, 2027, puts the Dec 16-31 pay period DOP 8,000.00 over plan. That money would come from your savings for Wedding, DOP 8,000.00 in all. Watch that period closely, since a second period also goes over plan.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but dense and somewhat report-like with stacked figures."
+    },
+    {
+      "group": "afford",
+      "id": "t4",
+      "text": "Paga en 12 cuotas de DOP 6,000.00 desde el 26 dic 2026. Es la única forma en que Popular Checking alcanza para todos los pagos. Eso sí, el período 1-15 ene se pasa del plan por DOP 2,500.00, y ese monto saldría de tus ahorros para Fondo de emergencia.",
+      "plainness": 4,
+      "metaTalk": true,
+      "note": "Natural tone, but 'la única forma' hints at options considered."
+    }
+  ],
+  "scores": {
+    "afford": {
+      "validRate": 1,
+      "recommendationAccuracy": "4/5"
+    },
+    "judge": {
+      "afford": {
+        "judged": "5/5",
+        "meanPlainness": 4,
+        "metaTalk": 2
+      }
+    }
+  },
+  "cost": [
+    {
+      "feature": "eval:afford_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 5,
+      "costUsd": 0.019123,
+      "inputTokens": 3305,
+      "outputTokens": 831,
+      "cacheReadTokens": 5796
+    },
+    {
+      "feature": "eval:judge",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 1,
+      "costUsd": 0.0039,
+      "inputTokens": 624,
+      "outputTokens": 257,
+      "cacheReadTokens": 819
+    }
+  ],
+  "roundCostUsd": 0.023023000000000002,
+  "totalEvalSpentUsd": 0.654222,
+  "gateRefusals": 0
+}

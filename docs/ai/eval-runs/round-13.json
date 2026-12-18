@@ -1,0 +1,143 @@
+{
+  "round": 13,
+  "startedAt": "2026-12-18T11:46:03.162Z",
+  "cap": 15,
+  "thinkingFast": "default",
+  "thinkingReasoning": "default",
+  "afford": [
+    {
+      "id": "a1-cannot-later",
+      "expected": "later",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "later",
+        "text": "Start paying on Jan 1, 2027 instead. All 3 payments of DOP 15,000.00 come out of Popular Checking, and every pay period stays on plan. Paying on Dec 26, 2026 would leave Popular Checking short by DOP 6,200.00 on that day."
+      }
+    },
+    {
+      "id": "a2-over-installments",
+      "expected": "installments_6",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_6",
+        "text": "Paga la laptop en 6 cuotas de DOP 10,000.00 desde Popular Checking, empezando el 26 dic 2026. Así cada período de pago se mantiene dentro de tu plan. Pagarla en 3 cuotas te haría pasar del plan y tomaría DOP 9,000.00 de tus ahorros para Viaje."
+      }
+    },
+    {
+      "id": "a3-current-fits",
+      "expected": "current",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "current",
+        "text": "Go ahead and pay the $300.00 for the Headphones from Popular Checking on Dec 26, 2026. It fits this pay period and stays on plan with your budgets. No goal savings are touched."
+      }
+    },
+    {
+      "id": "a4-least-goal",
+      "expected": "account_sav",
+      "ok": false,
+      "reason": "rejected",
+      "detail": "not clearly better",
+      "answer": null
+    },
+    {
+      "id": "a5-only-payable",
+      "expected": "installments_12",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_12",
+        "text": "Págala en 12 pagos de DOP 6,000.00 desde Popular Checking. Es la única forma en que sí puedes pagarla: con 4 u 8 pagos te faltaría dinero en la cuenta. El período del 1-15 ene se pasa DOP 2,500.00 de lo planificado, y esa suma saldría de tus ahorros para Fondo de emergencia."
+      }
+    }
+  ],
+  "judge": [
+    {
+      "group": "afford",
+      "id": "t0",
+      "text": "Start paying on Jan 1, 2027 instead. All 3 payments of DOP 15,000.00 come out of Popular Checking, and every pay period stays on plan. Paying on Dec 26, 2026 would leave Popular Checking short by DOP 6,200.00 on that day.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear and direct; slightly stiff with 'come out of' phrasing."
+    },
+    {
+      "group": "afford",
+      "id": "t1",
+      "text": "Paga la laptop en 6 cuotas de DOP 10,000.00 desde Popular Checking, empezando el 26 dic 2026. Así cada período de pago se mantiene dentro de tu plan. Pagarla en 3 cuotas te haría pasar del plan y tomaría DOP 9,000.00 de tus ahorros para Viaje.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Natural Spanish, clear advice; minor stiffness in figures."
+    },
+    {
+      "group": "afford",
+      "id": "t2",
+      "text": "Go ahead and pay the $300.00 for the Headphones from Popular Checking on Dec 26, 2026. It fits this pay period and stays on plan with your budgets. No goal savings are touched.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Friendly and plain; 'goal savings are touched' slightly formal."
+    },
+    {
+      "group": "afford",
+      "id": "t3",
+      "text": "Págala en 12 pagos de DOP 6,000.00 desde Popular Checking. Es la única forma en que sí puedes pagarla: con 4 u 8 pagos te faltaría dinero en la cuenta. El período del 1-15 ene se pasa DOP 2,500.00 de lo planificado, y esa suma saldría de tus ahorros para Fondo de emergencia.",
+      "plainness": 3,
+      "metaTalk": true,
+      "note": "Compares 4 or 8 payments alternatives; wordy, somewhat report-like."
+    }
+  ],
+  "scores": {
+    "afford": {
+      "validRate": 0.8,
+      "recommendationAccuracy": "4/5"
+    },
+    "judge": {
+      "afford": {
+        "judged": "4/4",
+        "meanPlainness": 3.75,
+        "metaTalk": 1
+      }
+    }
+  },
+  "cost": [
+    {
+      "feature": "eval:afford_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": false,
+      "calls": 1,
+      "costUsd": 0.002575,
+      "inputTokens": 634,
+      "outputTokens": 116,
+      "cacheReadTokens": 1468
+    },
+    {
+      "feature": "eval:afford_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 4,
+      "costUsd": 0.014273,
+      "inputTokens": 2671,
+      "outputTokens": 482,
+      "cacheReadTokens": 4404
+    },
+    {
+      "feature": "eval:judge",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 1,
+      "costUsd": 0.00325,
+      "inputTokens": 474,
+      "outputTokens": 222,
+      "cacheReadTokens": 819
+    }
+  ],
+  "roundCostUsd": 0.020097999999999998,
+  "totalEvalSpentUsd": 0.67432,
+  "gateRefusals": 0
+}

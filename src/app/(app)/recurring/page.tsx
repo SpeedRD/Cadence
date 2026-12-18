@@ -78,10 +78,16 @@ export default async function RecurringPage() {
   );
   const activeFromAfford = data.fromAfford.filter((row) => row.active).length;
 
-  const aiOn = aiAvailable(readBudgetConfig());
-  // The review cached for today's set of subscriptions; reading it never
-  // calls the API (fix 5).
-  const subscriptionReview = aiOn ? await subscriptionReviewState(context.language) : null;
+  const aiConfig = readBudgetConfig();
+  const aiOn = aiAvailable(aiConfig);
+  // Detection's suggestions split in two: untracked subscriptions go to the
+  // subscription review's card, every other pattern stays under "Looks
+  // recurring" - each pattern in exactly one place, as in the Inbox.
+  const untracked = suggestions.filter((suggestion) => suggestion.subscription);
+  const looksRecurring = suggestions.filter((suggestion) => !suggestion.subscription);
+  // The review cached for today's subscriptions and untracked list; reading
+  // it never calls the API (fix 5).
+  const subscriptionReview = aiOn ? await subscriptionReviewState(context.language, aiConfig, suggestions) : null;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -139,27 +145,34 @@ export default async function RecurringPage() {
         </Card>
       ) : null}
 
-      {subscriptionReview && subscriptionReview.status !== "off" && subscriptionReview.status !== "too_few" ? (
-        <SubscriptionReviewCard initial={subscriptionReview} locale={context.language} />
-      ) : null}
+      <SubscriptionReviewCard
+        initial={subscriptionReview}
+        untracked={untracked}
+        categories={categories}
+        accounts={accounts}
+        goals={goals}
+        today={context.today}
+        displayCurrency={currency}
+        locale={context.language}
+      />
 
       {/* Patterns in the organic ledger that look like an untracked bill
           (src/lib/recurring-detection.ts), scanned on every load of this
           page. Only here when there is something to review: each row is
           added or dismissed by hand, and the section goes away on its own
           once nothing is left. */}
-      {suggestions.length > 0 ? (
+      {looksRecurring.length > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="size-4 text-primary" />
               {t.suggestionsTitle}
             </CardTitle>
-            <CardDescription>{t.suggestionsDescription(suggestions.length)}</CardDescription>
+            <CardDescription>{t.suggestionsDescription(looksRecurring.length)}</CardDescription>
           </CardHeader>
           <CardContent>
             <RecurringSuggestions
-              suggestions={suggestions}
+              suggestions={looksRecurring}
               displayCurrency={currency}
               locale={context.language}
             />

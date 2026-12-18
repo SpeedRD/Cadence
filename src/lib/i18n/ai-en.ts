@@ -93,6 +93,16 @@ export const aiEn = {
   subscriptionsReview: "Worth a second look",
   subscriptionsNothing: "Nothing stands out.",
   subscriptionsTooFew: "Add at least two subscriptions to review them.",
+  subscriptionsDescriptionPlain: "Subscriptions Cadence found in your charges. Nothing is changed or cancelled.",
+  untrackedHeading: "You pay these but they aren't tracked",
+  untrackedLine: (cadence: string): string => (cadence === "YEARLY" ? "You pay this every year but it isn't tracked" : "You pay this monthly but it isn't tracked"),
+  untrackedTypical: "Typically",
+  untrackedLast: (date: string) => `last charged ${date}`,
+  untrackedNext: (date: string) => `next expected ${date}`,
+  untrackedHint: "Cadence doesn't count these ahead in your period plans until you track them.",
+  trackIt: "Track it",
+  notASubscription: "Not a subscription",
+  notASubscriptionHint: "Never show this merchant here again",
   recapTitle: (period: string) => `${period} in brief`,
   /** The Smart Inbox's deterministic signals (C4, src/lib/spending-signals.ts). */
   signals: {

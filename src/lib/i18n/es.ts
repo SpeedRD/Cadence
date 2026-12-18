@@ -1769,6 +1769,11 @@ export const es = {
       `${count}, del ${first} al ${last}`,
     suggestionAccount: "Cuenta",
     suggestionNext: "Próximo esperado",
+    untrackedTitle: (name: string, cadence: string) =>
+      cadence === "YEARLY" ? `Pagas ${name} cada año pero no lo tienes registrado` : `Pagas ${name} cada mes pero no lo tienes registrado`,
+    untrackedTypical: "Monto habitual",
+    untrackedLast: "Último cobro",
+    untrackedHint: "Cadence no lo cuenta por adelantado en tus períodos hasta que lo registres.",
     goalTitle: (name: string) => `El plan para ${name} va por detrás de su hoja de ruta`,
     goalFollowThroughTitle: (name: string) => `${name}: planificado pero aún sin aportar`,
     goalBehindBy: "Por detrás",

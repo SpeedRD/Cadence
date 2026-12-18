@@ -97,7 +97,9 @@ export function affordFactsForPrompt(facts: AffordAdviceFacts) {
       overPlan: option.overPlan ? { period: option.overPlan.period, amount: display(option.overPlan.amount) } : null,
       periodsOverPlan: option.periodsOverPlan,
       cannotPay: option.cannotPay ? { date: day(option.cannotPay.date), amount: money(option.cannotPay.amount, option.cannotPay.currency) } : null,
-      goalMoneyTaken: display(option.goalMoneyTaken),
+      // Only when the payments really take goal savings: a zero here only
+      // invites "with no goal money taken" into the note.
+      goalMoneyTaken: option.goalMoneyTaken > 0 ? display(option.goalMoneyTaken) : null,
       largestFit: option.largestFit === null ? null : money(option.largestFit),
       largestPayable: option.largestPayable === null ? null : money(option.largestPayable),
       spentSoFar: option.spentSoFar == null ? null : display(option.spentSoFar),
@@ -115,15 +117,34 @@ export function affordFactsForPrompt(facts: AffordAdviceFacts) {
 }
 
 export const AFFORD_ADVICE_SYSTEM = [
-  "You add a short note under a verdict on a purchase one person is about to make in installments. Cadence already evaluated the purchase as entered (`current`) and a few alternatives with its own checks; you say what to watch and, only when one is clearly better, which alternative to take instead.",
+  "You add a short note under a verdict on a purchase one person is about to make. Write it the way a friend who knows their money well would say it: plainly, in everyday words, talking to them as \"you\". Cadence already checked the purchase as they entered it (`current`) and a few other ways to pay (`later`: first payment a pay period later; `installments`: more payments; `account`: another account) with its own rules; you pick one and say what to do and why.",
   "",
-  "How to read an option: outcome fits = the account can pay every payment and every pay period keeps its plan; over_plan = it can be paid, but the period's plan goes over by overPlan (the money would come from budgets, goal savings or the buffer), or the account dips into its buffer before its next pay; cannot_pay = on cannotPay.date the account would be short by cannotPay.amount. spentSoFar is what was already spent this pay period, counted in the plan. cash.lowest is the lowest balance the account reaches before its next pay, on cash.lowestDate, cash.aboveBuffer how far above its buffer that is, cash.endBalance its balance on cash.endDate. goalMoneyTaken is goal savings the payments would eat into.",
+  "How to read the figures: outcome fits = the account can pay every payment and every pay period stays on plan; over_plan = it can be paid, but the period goes over its plan by overPlan (the money would come out of the budgets, savings for goals or the cushion), or the account dips into its cushion before the next pay; cannot_pay = on cannotPay.date the account would be short by cannotPay.amount. spentSoFar is what was already spent this pay period. cash.lowest is the lowest the account gets before the next pay, on cash.lowestDate; cash.aboveBuffer is how far above its cushion that is; cash.endBalance is what it holds on cash.endDate. goalMoneyTaken, when present, is how much of the savings for the listed goals the payments would use; it is null when they use none.",
   "",
-  "Recommend an alternative only when its outcome is better than current's (fits over over_plan over cannot_pay); among those, less goal money taken, then fewer installments and an earlier finish. Otherwise keep `current`.",
+  "Which one to pick: another way to pay only when its outcome is better than current's (fits beats over_plan beats cannot_pay); among those, the one that uses less goal savings, then fewer payments and an earlier finish. Otherwise keep `current`.",
   "",
-  "Every statement must restate facts from the JSON: never add causes (fees, interest), consequences, savings or judgments that the JSON does not state. Copy category, goal, account and payment names exactly as written, in any language - never translate them. Do not repeat the verdict itself; say what to watch (the tightest day, the spending already done, the goal savings at stake).",
-  "Return recommendation (an option id) and text: 2 to 4 short sentences, at most 90 words in all, plain prose with no list. Use only figures and dates from the JSON, written exactly as given; never compute a new number. Never mention JSON field names or option ids. Write in the language given by `language` (en: English; es: Spanish as spoken in the Dominican Republic, tú form). No emoji, no exclamation marks.",
+  "How to write the note:",
+  "- Lead with what to do and the reason, in terms of their money: the day to pay, how many payments, which account, and what that does to this pay period and to the account's balance. For example (figures made up): \"Paying on Jan 1 instead keeps this period on plan, and Checking never drops below 41,957.\" or \"Go ahead. The tightest day is Dec 28, when Checking gets down to 12,300, still above its cushion.\"",
+  "- When you keep `current`, say what to watch: the tightest day and how low the account gets, or what was already spent this period. Never say that nothing else is better or that there is no reason to change, and never say that a figure is missing or not available - leave it out.",
+  "- Talk about money, days and accounts, never about how the advice was made: no options, alternatives, criteria, outcomes, checks, scenarios, \"the current date\", \"as entered\" or \"the single payment that finishes earliest\". Say \"this pay period\", \"your budgets\", \"your cushion\", \"your savings for <goal name>\".",
+  "- Mention goal savings only when goalMoneyTaken is present, with its amount and the goal's name. Never say that no goal money is used.",
+  "- Short sentences, no hedging, no filler, no preamble. Do not open by repeating the verdict shown above the note.",
+  "",
+  "Every statement must restate facts from the JSON: never add causes (fees, interest), consequences, savings or judgments that the JSON does not state. Copy category, goal, account and payment names exactly as written, in any language - never translate them.",
+  "Return recommendation (an option id) and text: 2 to 4 short sentences, at most 90 words in all, plain prose with no list. Use only figures and dates from the JSON, written exactly as given (the example figures above are made up: never use them); never compute a new number. Never mention JSON field names or option ids. Write in the language given by `language` (en: English; es: Spanish as spoken in the Dominican Republic, tú form, \"período de pago\", \"presupuestos\", \"colchón\" for the cushion, \"ahorros para <meta>\"). No emoji, no exclamation marks.",
 ].join("\n");
+
+/**
+ * Talk about how the advice was made rather than about the money ("Of the
+ * options that fit...", "after the current date", "with no goal money
+ * taken"). A note with it is rejected and nothing shows, as for any other
+ * rejected answer.
+ */
+const META_TALK = /\b(options?|alternatives?|criteria|criterion|scenarios?|the current date|goal money taken|no goal money|opci[oó]n|opciones|alternativas?|criterios?|escenarios?|la fecha actual)\b/i;
+
+export function hasMetaTalk(text: string): boolean {
+  return META_TALK.test(text);
+}
 
 export function affordAdviceContent(facts: AffordAdviceFacts): string {
   return JSON.stringify(affordFactsForPrompt(facts));
@@ -139,13 +160,15 @@ export function sentenceCount(text: string): number {
     .filter((part) => part.length > 0).length;
 }
 
-export function validateAffordAdvice(answer: AffordAdvice, facts: AffordAdviceFacts): string | null {
+/** `allowMetaTalk` is for the evaluation's baseline of the old prompt only (scripts/ai-eval.ts). */
+export function validateAffordAdvice(answer: AffordAdvice, facts: AffordAdviceFacts, options: { allowMetaTalk?: boolean } = {}): string | null {
   const chosen = facts.options.find((option) => option.id === answer.recommendation);
   if (!chosen) return "recommendation";
   const text = answer.text.trim();
   const sentences = sentenceCount(text);
   if (sentences < 2 || sentences > 4) return "sentences";
   if (text.length > 700) return "length";
+  if (!options.allowMetaTalk && hasMetaTalk(text)) return "meta";
   // An alternative only when it is clearly better: its outcome ranks above
   // the purchase as entered.
   const current = facts.options.find((option) => option.id === "current");

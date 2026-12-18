@@ -38,6 +38,22 @@
  *     (a series inside February, where 28 days is both) the mean gap decides,
  *     14 for a biweekly against 15.2 for a semi-monthly, the one signal a
  *     weekend cannot fake. See fitSemiMonthlyAnchors and fitBiweeklyLattice.
+ *   - A merchant's charges entered in different currencies (a subscription
+ *     entered once in dollars and brought in the next month from the bank
+ *     in pesos) are one series, compared in the account's currency; a
+ *     merchant charged in one currency is compared in that currency, so a
+ *     dollar subscription repeats as the same dollars while its peso figure
+ *     moves with each month's rate.
+ *   - A subscription (src/lib/subscription-kind.ts: monthly or yearly, a
+ *     subscription category, a known service or a card charge in a foreign
+ *     currency, and never a transfer, fee, tax or loan) needs only TWO
+ *     charges a month or a year apart, when the merchant charged nothing
+ *     else on that account: a new subscription shows after its second
+ *     charge, and a yearly one at all (three yearly charges take three
+ *     years). Every other pattern still needs MIN_OCCURRENCES. Each
+ *     candidate says whether it is a subscription: the Recurring page shows
+ *     those in the subscription review's card and the rest under "Looks
+ *     recurring", and the Inbox words them to match.
  *
  * Pure - no Prisma, no React - so it can be checked directly from
  * scripts/verify-domain.ts and its types are safe to import from the client.
@@ -45,6 +61,7 @@
 import { addDays, civilDate, daysBetween, daysInMonth, startOfDay } from "@/lib/date";
 import { cleanMerchantKey, merchantDisplayName } from "@/lib/import-grouping";
 import { advanceDate } from "@/lib/recurring";
+import { isSubscriptionPattern } from "@/lib/subscription-kind";
 import { MANUAL_CONTRIBUTION_EXTERNAL_ID_PREFIX } from "@/lib/transactions";
 
 /**
@@ -71,6 +88,18 @@ export interface DetectableTransaction {
   note: string | null;
   externalId: string | null;
   isExtraordinary: boolean;
+  /**
+   * The charge in its account's currency and that currency, when the loader
+   * knows them (`amount`/`currency` are then what the charge was entered
+   * as). Lets a merchant's charges entered in different currencies be
+   * compared as one series, and tells a card charge entered in dollars on a
+   * peso account. Absent on hand-built rows: such a merchant's charges in
+   * different currencies stay separate series, as before.
+   */
+  accountAmount?: number;
+  accountCurrency?: string;
+  /** Transaction.isTaxedTransfer: money sent to another person - never a subscription. */
+  isTaxedTransfer?: boolean;
 }
 
 /** A RecurringItem as far as "is this pattern already tracked?" needs it. */
@@ -134,6 +163,20 @@ export interface RecurringCandidate {
   sampleNote: string;
   /** The charges that make the pattern, oldest first. */
   occurrences: RecurringOccurrence[];
+  /** The middle of the charges' amounts, in `currency`: what it typically costs. */
+  typicalAmount: number;
+  /**
+   * The typical amount in the account's currency, when the charges are in
+   * another one (a dollar subscription on a peso card); null otherwise.
+   */
+  typicalAccountAmount: number | null;
+  accountCurrency: string | null;
+  /**
+   * An untracked subscription (isSubscriptionPattern): shown in the
+   * subscription review's card as "You pay this monthly but it isn't
+   * tracked", the rest under "Looks recurring".
+   */
+  subscription: boolean;
 }
 
 /** A candidate with what the Recurring page shows beside it. Built by the data layer. */
@@ -144,12 +187,34 @@ export interface RecurringSuggestion extends RecurringCandidate {
   displayAmount: number;
   /** An active item this may already be (repeatedItem): shown as a hint, the suggestion stays. */
   mayRepeat: { itemName: string; accountName: string | null } | null;
+  /** `typicalAmount` converted to the display currency. */
+  typicalDisplayAmount: number;
+  /** "Track it": the New recurring item dialog's values (trackPrefill in src/lib/data/recurring-suggestions.ts). */
+  prefill: {
+    name: string;
+    amount: number;
+    currency: string;
+    frequency: string;
+    /** ISO date. */
+    nextDate: string;
+    anchorDay: number | null;
+    categoryId: string | null;
+    accountId: string | null;
+    note: string | null;
+  };
 }
 
-/** Fewer distinct days than this and no cadence is read into a merchant at all. */
+/** Fewer distinct days than this and no cadence is read into a merchant at all... */
 export const MIN_OCCURRENCES = 3;
-/** Amounts within this fraction of each other are the same bill... */
-export const AMOUNT_TOLERANCE_RATIO = 0.1;
+/** ...except a subscription, a month or a year apart, from a merchant that charged nothing else (see the module comment). */
+export const MIN_SUBSCRIPTION_OCCURRENCES = 2;
+/**
+ * Amounts within this fraction of each other are the same bill - wide
+ * enough for a foreign-currency subscription's peso figure to move with the
+ * rate month to month (a few percent), narrow enough to keep two different
+ * plans apart...
+ */
+export const AMOUNT_TOLERANCE_RATIO = 0.08;
 /** ...or within this many currency units, whichever is wider. */
 export const AMOUNT_TOLERANCE_FLOOR = 1;
 /** At least this share of the gaps between occurrences must fit the cadence's band. */
@@ -733,6 +798,52 @@ export interface DetectionInput {
   trackedItems: readonly TrackedRecurringItem[];
   dismissed: readonly DismissedPattern[];
   today: Date;
+  /** Categories whose name holds subscriptions (isSubscriptionCategoryName); absent: none. */
+  subscriptionCategoryIds?: ReadonlySet<string>;
+  /** Categories whose name reads as a fee, tax, transfer or loan (readsAsNonSubscription); absent: none. */
+  nonSubscriptionCategoryIds?: ReadonlySet<string>;
+}
+
+/** One merchant's charges on one account, with the amounts and currency they are compared in. */
+interface ChargeSeries {
+  rows: DetectableTransaction[];
+  amounts: number[];
+  currency: string;
+}
+
+/**
+ * The series a merchant's charges on one account make: one, in their own
+ * currency, when they share it; one in the account's currency when they
+ * were entered in different currencies and the loader gave each its account
+ * amount; otherwise one per currency, as before.
+ */
+function chargeSeries(rows: DetectableTransaction[]): ChargeSeries[] {
+  const currencies = new Set(rows.map((row) => row.currency));
+  if (currencies.size === 1) return [{ rows, amounts: rows.map((row) => row.amount), currency: rows[0].currency }];
+  const accountCurrency = rows[0].accountCurrency;
+  if (accountCurrency && rows.every((row) => row.accountAmount !== undefined && row.accountCurrency === accountCurrency)) {
+    return [{ rows, amounts: rows.map((row) => row.accountAmount as number), currency: accountCurrency }];
+  }
+  return [...currencies].map((currency) => {
+    const own = rows.filter((row) => row.currency === currency);
+    return { rows: own, amounts: own.map((row) => row.amount), currency };
+  });
+}
+
+/**
+ * Two charges as a subscription's: a month (or a year) apart, by the
+ * interval bands inferCadence reads, and on the merchant's only charges on
+ * that account - a shop where the owner also buys other things is no
+ * subscription on two charges. The caller checks isSubscriptionPattern.
+ */
+function twoChargeCadence(days: readonly Date[]): CadenceFit | null {
+  if (days.length !== MIN_SUBSCRIPTION_OCCURRENCES) return null;
+  const gap = daysBetween(days[0], days[1]);
+  for (const cadence of ["MONTHLY", "YEARLY"] as const) {
+    const band = INTERVAL_BANDS[cadence];
+    if (gap >= band.min && gap <= band.max) return { cadence, anchorDays: [fitMonthlyAnchor(days)] };
+  }
+  return null;
 }
 
 /**
@@ -741,63 +852,94 @@ export interface DetectionInput {
  */
 export function detectRecurringPatterns(input: DetectionInput): RecurringCandidate[] {
   const today = startOfDay(input.today);
-  const dismissed = new Set(input.dismissed.map((row) => `${row.accountId} ${row.merchantKey}`));
+  const dismissed = new Set(input.dismissed.map((row) => `${row.accountId} ${row.merchantKey}`));
+  const subscriptionCategories = input.subscriptionCategoryIds ?? new Set<string>();
+  const nonSubscriptionCategories = input.nonSubscriptionCategoryIds ?? new Set<string>();
 
   const groups = new Map<string, DetectableTransaction[]>();
   for (const row of input.transactions) {
     if (!isOrganicExpense(row)) continue;
     const merchantKey = cleanMerchantKey(row.note as string);
-    const groupKey = `${row.accountId} ${row.currency} ${merchantKey}`;
+    const groupKey = `${row.accountId} ${merchantKey}`;
     const group = groups.get(groupKey) ?? [];
     group.push(row);
     groups.set(groupKey, group);
   }
 
   const candidates: RecurringCandidate[] = [];
-  for (const rows of groups.values()) {
-    const merchantKey = cleanMerchantKey(rows[0].note as string);
-    const { accountId, currency } = rows[0];
-    if (dismissed.has(`${accountId} ${merchantKey}`)) continue;
+  for (const merchantRows of groups.values()) {
+    const merchantKey = cleanMerchantKey(merchantRows[0].note as string);
+    const { accountId } = merchantRows[0];
+    if (dismissed.has(`${accountId} ${merchantKey}`)) continue;
 
-    const cluster = dominantAmountCluster(rows.map((row) => row.amount));
-    const evidence = cluster.members
-      .map((index) => rows[index])
-      .sort((a, b) => a.date.getTime() - b.date.getTime() || a.id.localeCompare(b.id));
-    const days = distinctDays(evidence.map((row) => row.date));
-    if (days.length < MIN_OCCURRENCES) continue;
+    for (const series of chargeSeries(merchantRows)) {
+      const { rows, amounts, currency } = series;
+      const cluster = dominantAmountCluster(amounts);
+      const members = cluster.members
+        .map((index) => ({ row: rows[index], amount: amounts[index] }))
+        .sort((a, b) => a.row.date.getTime() - b.row.date.getTime() || a.row.id.localeCompare(b.row.id));
+      const evidence = members.map((member) => member.row);
+      const days = distinctDays(evidence.map((row) => row.date));
 
-    const fit = inferCadence(days);
-    if (!fit) continue;
+      const latest = evidence[evidence.length - 1];
+      const categoryId = mode(evidence.map((row) => row.categoryId).filter((id): id is string => id !== null));
+      const shape = (cadence: DetectedCadence) => ({
+        cadence,
+        description: (latest.note as string).trim(),
+        subscriptionCategory: categoryId !== null && subscriptionCategories.has(categoryId),
+        nonSubscriptionCategory: evidence.some((row) => row.categoryId !== null && nonSubscriptionCategories.has(row.categoryId)),
+        enteredForeign: evidence.some((row) => row.accountCurrency !== undefined && row.currency !== row.accountCurrency),
+        taxedTransfer: evidence.some((row) => row.isTaxedTransfer === true),
+      });
 
-    const last = days[days.length - 1];
-    const staleAfter = MAX_MISSED_INTERVALS * NOMINAL_INTERVAL[fit.cadence] + STALENESS_SLACK_DAYS;
-    if (daysBetween(last, today) > staleAfter) continue;
+      let fit: CadenceFit | null = null;
+      if (days.length >= MIN_OCCURRENCES) {
+        fit = inferCadence(days);
+      } else if (evidence.length === MIN_SUBSCRIPTION_OCCURRENCES && rows.length === evidence.length) {
+        const twoCharges = twoChargeCadence(days);
+        if (twoCharges && isSubscriptionPattern(shape(twoCharges.cadence))) fit = twoCharges;
+      }
+      if (!fit) continue;
 
-    const latest = evidence[evidence.length - 1];
-    const amount = round2(latest.amount);
-    const categoryId = mode(evidence.map((row) => row.categoryId).filter((id): id is string => id !== null));
-    if (isTracked({ accountId, merchantKey, amount, currency, categoryId }, input.trackedItems)) continue;
+      const last = days[days.length - 1];
+      const staleAfter = MAX_MISSED_INTERVALS * NOMINAL_INTERVAL[fit.cadence] + STALENESS_SLACK_DAYS;
+      if (daysBetween(last, today) > staleAfter) continue;
 
-    candidates.push({
-      accountId,
-      merchantKey,
-      name: merchantDisplayName(latest.note as string),
-      amount,
-      currency,
-      cadence: fit.cadence,
-      anchorDays: fit.anchorDays,
-      nextDates: nextDatesFor(fit, days, today),
-      categoryId,
-      // isOrganicExpense admitted only MANUAL and CSV rows to `evidence`.
-      detectedFrom: (mode(evidence.map((row) => row.source)) ?? latest.source) as OrganicSource,
-      sampleNote: (latest.note as string).trim(),
-      occurrences: evidence.map((row) => ({
-        id: row.id,
-        date: row.date,
-        amount: row.amount,
-        note: (row.note as string).trim(),
-      })),
-    });
+      const amount = round2(members[members.length - 1].amount);
+      if (isTracked({ accountId, merchantKey, amount, currency, categoryId }, input.trackedItems)) continue;
+
+      const accountCurrency = latest.accountCurrency ?? null;
+      const inAccount = evidence.map((row) => row.accountAmount);
+      const typicalAccountAmount =
+        accountCurrency !== null && accountCurrency !== currency && inAccount.every((value) => value !== undefined)
+          ? round2(median(inAccount as number[]))
+          : null;
+
+      candidates.push({
+        accountId,
+        merchantKey,
+        name: merchantDisplayName(latest.note as string),
+        amount,
+        currency,
+        cadence: fit.cadence,
+        anchorDays: fit.anchorDays,
+        nextDates: nextDatesFor(fit, days, today),
+        categoryId,
+        // isOrganicExpense admitted only MANUAL and CSV rows to `evidence`.
+        detectedFrom: (mode(evidence.map((row) => row.source)) ?? latest.source) as OrganicSource,
+        sampleNote: (latest.note as string).trim(),
+        occurrences: members.map(({ row, amount: seriesAmount }) => ({
+          id: row.id,
+          date: row.date,
+          amount: seriesAmount,
+          note: (row.note as string).trim(),
+        })),
+        typicalAmount: round2(median(members.map((member) => member.amount))),
+        typicalAccountAmount,
+        accountCurrency,
+        subscription: isSubscriptionPattern(shape(fit.cadence)),
+      });
+    }
   }
 
   return candidates.sort(

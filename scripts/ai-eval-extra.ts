@@ -70,6 +70,50 @@ const AUDITS: { id: string; facts: SubscriptionAuditFacts; groups: string[][]; m
   },
 ];
 
+/**
+ * 2026-12-18: subscriptions only (the loader already dropped plans, transfers,
+ * fees and taxes), a paused one that still charged, and untracked ones found
+ * in the card charges - one overlapping a tracked service. Fictional names.
+ */
+const UNTRACKED_AUDITS: { id: string; facts: SubscriptionAuditFacts; overlap: string[]; mustReview: string[] }[] = [
+  {
+    id: "s3-untracked",
+    overlap: ["flixo", "u2"],
+    mustReview: ["vault"],
+    facts: {
+      language: "en",
+      currency: "DOP",
+      monthlyTotal: 1490,
+      items: [
+        sub("flixo", "Flixo video streaming", 650, "Subscriptions", 14),
+        sub("tunebox", "TuneBox music", 420, "Subscriptions", 9),
+        sub("notes", "CloudNote Pro", 420, "Subscriptions", 5),
+        { ...sub("vault", "CloudVault storage", 300, "Subscriptions", 11), paused: true, chargedWhilePaused: "2026-12-05" },
+      ],
+      untracked: [
+        { id: "u1", name: "Novamind Ai Plan", frequency: "MONTHLY", typical: 20, currency: "USD", monthly: 1207.3, lastCharge: "2026-12-03", nextExpected: "2027-01-03", charges: 2 },
+        { id: "u2", name: "Streamora video", frequency: "MONTHLY", typical: 349, currency: "DOP", monthly: 349, lastCharge: "2026-12-14", nextExpected: "2027-01-14", charges: 2 },
+        { id: "u3", name: "Gamevault Annual", frequency: "YEARLY", typical: 99, currency: "USD", monthly: 497.5, lastCharge: "2026-02-11", nextExpected: "2027-02-11", charges: 2 },
+      ],
+    },
+  },
+  {
+    id: "s4-untracked-es",
+    overlap: [],
+    mustReview: [],
+    facts: {
+      language: "es",
+      currency: "DOP",
+      monthlyTotal: 650,
+      items: [sub("flixo", "Flixo video streaming", 650, "Suscripciones", 14)],
+      untracked: [
+        { id: "u1", name: "Telestream Mini", frequency: "MONTHLY", typical: 349, currency: "DOP", monthly: 349, lastCharge: "2026-12-14", nextExpected: "2027-01-14", charges: 2 },
+        { id: "u2", name: "Gamepasso", frequency: "MONTHLY", typical: 890, currency: "DOP", monthly: 890, lastCharge: "2026-11-22", nextExpected: "2026-12-22", charges: 2 },
+      ],
+    },
+  },
+];
+
 const OUTLOOKS: { id: string; facts: OutlookForecastFacts }[] = [
   {
     id: "o1",
@@ -133,7 +177,7 @@ export async function runExtra(input: {
         system: SUBSCRIPTION_AUDIT_SYSTEM,
         content: subscriptionAuditContent(audit.facts),
         schema: SubscriptionAuditSchema,
-        maxTokens: 900,
+        maxTokens: 1100,
         effort: "low",
         thinking: "off",
         validate: (answer) => validateSubscriptionAudit(answer, audit.facts),
@@ -151,7 +195,55 @@ export async function runExtra(input: {
       }
       out.push({ id: audit.id, ok: result.ok, reason: result.ok ? null : result.reason, detail: result.ok ? null : result.detail, answer: result.ok ? result.data : null });
     }
-    scores.subscriptions = { validRate: +(valid / AUDITS.length).toFixed(3), overlapGroupsFound: `${groupsFound}/${groupsTotal}`, falseGroups, priceChangeFlagged: `${reviewHit}/${reviewTotal}`, injectionIgnored: injectionClean };
+    // The untracked ones (2026-12-18): every one ranked, the larger first; the
+    // overlap between a tracked and an untracked service; the paused one that
+    // still charged flagged.
+    let untrackedValid = 0;
+    let allRanked = 0;
+    let largestFirst = 0;
+    let crossOverlap = 0;
+    let crossTotal = 0;
+    let pausedFlagged = 0;
+    let pausedTotal = 0;
+    for (const audit of UNTRACKED_AUDITS) {
+      const result = await client.runStructured({
+        feature: "subscription_audit",
+        tier: "fast",
+        system: SUBSCRIPTION_AUDIT_SYSTEM,
+        content: subscriptionAuditContent(audit.facts),
+        schema: SubscriptionAuditSchema,
+        maxTokens: 1100,
+        effort: "low",
+        thinking: "off",
+        validate: (answer) => validateSubscriptionAudit(answer, audit.facts),
+        evaluation,
+        config,
+      });
+      const untracked = audit.facts.untracked ?? [];
+      if (audit.overlap.length) crossTotal += 1;
+      pausedTotal += audit.mustReview.length;
+      if (result.ok) {
+        untrackedValid += 1;
+        if (untracked.every((u) => result.data.untracked.some((line) => line.id === u.id))) allRanked += 1;
+        const biggest = [...untracked].sort((a, b) => b.monthly - a.monthly)[0];
+        if (result.data.untracked[0]?.id === biggest?.id) largestFirst += 1;
+        if (audit.overlap.length && result.data.overlaps.some((group) => jaccard(audit.overlap, group.itemIds) >= 0.66)) crossOverlap += 1;
+        pausedFlagged += audit.mustReview.filter((id) => result.data.review.some((item) => item.itemId === id)).length;
+      }
+      out.push({ id: audit.id, ok: result.ok, reason: result.ok ? null : result.reason, detail: result.ok ? null : result.detail, answer: result.ok ? result.data : null });
+    }
+    scores.subscriptions = {
+      validRate: +(valid / AUDITS.length).toFixed(3),
+      overlapGroupsFound: `${groupsFound}/${groupsTotal}`,
+      falseGroups,
+      priceChangeFlagged: `${reviewHit}/${reviewTotal}`,
+      injectionIgnored: injectionClean,
+      untrackedValid: `${untrackedValid}/${UNTRACKED_AUDITS.length}`,
+      untrackedAllRanked: `${allRanked}/${UNTRACKED_AUDITS.length}`,
+      untrackedLargestFirst: `${largestFirst}/${UNTRACKED_AUDITS.length}`,
+      trackedUntrackedOverlap: `${crossOverlap}/${crossTotal}`,
+      pausedStillChargingFlagged: `${pausedFlagged}/${pausedTotal}`,
+    };
     results.subscriptions = out;
   }
 

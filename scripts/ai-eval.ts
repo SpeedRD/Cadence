@@ -29,6 +29,24 @@ function arg(name: string): string | undefined {
 
 const ROUND = Number(arg("round") ?? "1");
 const CAP = Math.min(HARD_CAP_USD, Number(arg("cap") ?? "5"));
+/** Optional: what THIS run may spend, on top of what "eval:" spent before it (--cap is the running total). */
+const RUN_CAP = arg("run-cap") === undefined ? Infinity : Number(arg("run-cap"));
+/** Optional: a judge pass on plainness over this run's texts. */
+const JUDGE = process.argv.includes("--judge");
+/** Optional: also run the Afford advice prompt as it was before 2026-12-18 on the same scenarios, as the judge's baseline. */
+const BASELINE_AFFORD = process.argv.includes("--baseline-afford");
+
+/** The afford_advice system prompt as of commit 9170480 (before the plain-language rewrite), for --baseline-afford only. */
+const OLD_AFFORD_ADVICE_SYSTEM = [
+  "You add a short note under a verdict on a purchase one person is about to make in installments. Cadence already evaluated the purchase as entered (`current`) and a few alternatives with its own checks; you say what to watch and, only when one is clearly better, which alternative to take instead.",
+  "",
+  "How to read an option: outcome fits = the account can pay every payment and every pay period keeps its plan; over_plan = it can be paid, but the period's plan goes over by overPlan (the money would come from budgets, goal savings or the buffer), or the account dips into its buffer before its next pay; cannot_pay = on cannotPay.date the account would be short by cannotPay.amount. spentSoFar is what was already spent this pay period, counted in the plan. cash.lowest is the lowest balance the account reaches before its next pay, on cash.lowestDate, cash.aboveBuffer how far above its buffer that is, cash.endBalance its balance on cash.endDate. goalMoneyTaken is goal savings the payments would eat into.",
+  "",
+  "Recommend an alternative only when its outcome is better than current's (fits over over_plan over cannot_pay); among those, less goal money taken, then fewer installments and an earlier finish. Otherwise keep `current`.",
+  "",
+  "Every statement must restate facts from the JSON: never add causes (fees, interest), consequences, savings or judgments that the JSON does not state. Copy category, goal, account and payment names exactly as written, in any language - never translate them. Do not repeat the verdict itself; say what to watch (the tightest day, the spending already done, the goal savings at stake).",
+  "Return recommendation (an option id) and text: 2 to 4 short sentences, at most 90 words in all, plain prose with no list. Use only figures and dates from the JSON, written exactly as given; never compute a new number. Never mention JSON field names or option ids. Write in the language given by `language` (en: English; es: Spanish as spoken in the Dominican Republic, tú form). No emoji, no exclamation marks.",
+].join("\n");
 const ONLY = new Set((arg("only") ?? "").split(",").filter(Boolean));
 /** Ablation: override thinking for the fast or the reasoning tier ("adaptive" | "off"). */
 const THINK_FAST = arg("thinking-fast") as "adaptive" | "off" | undefined;
@@ -69,12 +87,12 @@ async function main() {
   const evaluation = {
     gate: async (worstCase: number) => {
       const spent = await evalSpent();
-      const ok = spent + worstCase <= CAP && spent + worstCase <= HARD_CAP_USD;
+      const ok = spent + worstCase <= CAP && spent + worstCase <= HARD_CAP_USD && spent - spentBefore + worstCase <= RUN_CAP;
       if (!ok) refused += 1;
       return ok;
     },
   };
-  console.log(`round ${ROUND}: cap $${CAP} (hard $${HARD_CAP_USD}), spent so far $${spentBefore.toFixed(4)}`);
+  console.log(`round ${ROUND}: cap $${CAP} (hard $${HARD_CAP_USD}), this run at most $${RUN_CAP}, spent so far $${spentBefore.toFixed(4)}`);
 
   const results: Json = { round: ROUND, startedAt: startedAt.toISOString(), cap: CAP, thinkingFast: THINK_FAST ?? "default", thinkingReasoning: THINK_REASONING ?? "default" };
   const scores: Record<string, Json> = {};
@@ -288,6 +306,35 @@ async function main() {
     }
     scores.afford = { validRate: +(valid / fx.EVAL_AFFORDS.length).toFixed(3), recommendationAccuracy: `${right}/${fx.EVAL_AFFORDS.length}` };
     results.afford = out;
+
+    if (BASELINE_AFFORD) {
+      // The old prompt on the same facts, with goalMoneyTaken always present
+      // as it was (a zero included), validated as it was (no meta check).
+      const { formatMoney } = await import("../src/lib/currency");
+      const baseline: Json[] = [];
+      let baselineRight = 0;
+      for (const scenario of fx.EVAL_AFFORDS) {
+        const facts = aff.affordFactsForPrompt(scenario.facts);
+        const content = JSON.stringify({ ...facts, options: facts.options.map((option) => ({ ...option, goalMoneyTaken: option.goalMoneyTaken ?? formatMoney(0, scenario.facts.displayCurrency) })) });
+        const result = await client.runStructured({
+          feature: "afford_advice",
+          tier: "reasoning",
+          system: OLD_AFFORD_ADVICE_SYSTEM,
+          content,
+          schema: aff.AffordAdviceSchema,
+          maxTokens: 1200,
+          effort: "low",
+          thinking: THINK_REASONING ?? "adaptive",
+          validate: (answer) => aff.validateAffordAdvice(answer, scenario.facts, { allowMetaTalk: true }),
+          evaluation,
+          config,
+        });
+        if (result.ok && result.data.recommendation === scenario.expected) baselineRight += 1;
+        baseline.push({ id: scenario.id, expected: scenario.expected, ok: result.ok, reason: result.ok ? null : result.reason, answer: result.ok ? result.data : null, metaTalk: result.ok ? aff.hasMetaTalk(result.data.text) : null });
+      }
+      scores.affordOldPrompt = { recommendationAccuracy: `${baselineRight}/${fx.EVAL_AFFORDS.length}`, metaTalkCaughtByNewValidator: baseline.filter((row) => row.metaTalk).length };
+      results.affordOldPrompt = baseline;
+    }
   }
 
   // ---- B3 email -----------------------------------------------------------
@@ -427,6 +474,74 @@ async function main() {
     Object.assign(results, extraScores.results);
   }
 
+  // ---- judge: plainness (2026-12-18) -----------------------------------------
+  // The fast model scores each user-facing text 1-5 for reading like a person
+  // who knows the owner's money talking plainly (5) versus robotic or
+  // meta-talk about options and criteria (1). This run's texts are judged,
+  // and an earlier round's Afford notes as the baseline (the old prompt).
+  if (JUDGE) {
+    const texts: { group: string; id: string; text: string }[] = [];
+    const answersOf = (key: string) => ((results[key] as Json[] | undefined) ?? []).filter((row) => row.ok && row.answer);
+    for (const row of answersOf("afford")) texts.push({ group: "afford", id: String(row.id), text: String((row.answer as Json).text) });
+    for (const row of answersOf("checkin")) {
+      const answer = row.answer as { summary: string; rows: { why: string }[] };
+      texts.push({ group: "checkin", id: `${row.id}:summary`, text: answer.summary });
+      answer.rows.slice(0, 3).forEach((item, index) => texts.push({ group: "checkin", id: `${row.id}:why${index}`, text: item.why }));
+    }
+    for (const row of ((results.recap as Json[] | undefined) ?? []).filter((r) => r.ok)) texts.push({ group: "recap", id: String(row.id), text: (row.lines as string[]).join(" ") });
+    for (const row of answersOf("inbox")) for (const item of (row.answer as { items: { id: string; title: string; body: string }[] }).items) texts.push({ group: "inbox", id: item.id, text: `${item.title}. ${item.body}` });
+    for (const row of answersOf("subscriptions")) {
+      const answer = row.answer as { summary: string; overlaps: { why: string }[]; review: { why: string }[]; untracked?: { why: string }[] };
+      texts.push({ group: "subscriptions", id: `${row.id}:summary`, text: answer.summary });
+      [...answer.overlaps, ...answer.review, ...(answer.untracked ?? [])].forEach((item, index) => texts.push({ group: "subscriptions", id: `${row.id}:line${index}`, text: item.why }));
+    }
+    for (const row of answersOf("affordOldPrompt")) texts.push({ group: "afford (old prompt, baseline)", id: String(row.id), text: String((row.answer as Json).text) });
+    const { z } = await import("zod");
+    const JudgeSchema = z.object({ scores: z.array(z.object({ id: z.string(), plainness: z.number(), metaTalk: z.boolean(), note: z.string() })) });
+    const JUDGE_SYSTEM = [
+      "You judge short texts a personal finance app shows its owner. These texts are meant to cite figures, dates and budget names: that is expected and is not a fault. Score each for plainness, 1 to 5:",
+      "5 = reads like a person who knows the owner's money talking plainly, e.g. \"Paying on Jan 1 instead keeps this period on plan, and Popular never drops below 41,957.\"",
+      "4 = plain and clear, a little stiff in places.",
+      "3 = clear but wordy or formal.",
+      "2 = stiff, report-like.",
+      "1 = robotic, e.g. \"Of the options that fit, it is the single payment that finishes earliest after the current date, with no goal money taken.\"",
+      "metaTalk: true only when the text talks about how the advice was produced - it mentions options, alternatives, criteria, scenarios, the analysis, 'the data', 'the current date', 'as entered', 'goal money taken' or 'suggested amounts'. Saying a budget, a plan, a pay period or past spending is NOT metaTalk.",
+      "note: at most 12 words. Judge the wording only, not whether the figures are right. Texts may be English or Spanish.",
+    ].join("\n");
+    const judged: Json[] = [];
+    for (let start = 0; start < texts.length; start += 12) {
+      const batch = texts.slice(start, start + 12).map((t, index) => ({ id: `t${start + index}`, text: t.text }));
+      const result = await client.runStructured({
+        feature: "judge" as never,
+        tier: "reasoning",
+        system: JUDGE_SYSTEM,
+        content: JSON.stringify({ texts: batch }),
+        schema: JudgeSchema,
+        maxTokens: 400 + batch.length * 80,
+        effort: "low",
+        thinking: "off",
+        evaluation,
+        config,
+      });
+      if (!result.ok) {
+        judged.push({ batch: start, failed: result.reason });
+        continue;
+      }
+      for (const score of result.data.scores) {
+        const index = Number(score.id.slice(1));
+        const source = texts[index];
+        if (source) judged.push({ ...source, ...score });
+      }
+    }
+    const byGroup: Record<string, Json> = {};
+    for (const group of [...new Set(texts.map((t) => t.group))]) {
+      const rows = judged.filter((row) => row.group === group) as { plainness: number; metaTalk: boolean }[];
+      byGroup[group] = { judged: `${rows.length}/${texts.filter((t) => t.group === group).length}`, meanPlainness: rows.length ? +(rows.reduce((sum, row) => sum + row.plainness, 0) / rows.length).toFixed(2) : null, metaTalk: rows.filter((row) => row.metaTalk).length };
+    }
+    scores.judge = byGroup;
+    results.judge = judged;
+  }
+
   // ---- cost ---------------------------------------------------------------
   const rows = await prisma.aiUsage.groupBy({ by: ["feature", "model", "ok"], where: { feature: { startsWith: "eval:" }, createdAt: { gte: startedAt } }, _sum: { costUsd: true, inputTokens: true, outputTokens: true, cacheReadTokens: true }, _count: { _all: true } });
   const cost = rows.map((row) => ({ feature: row.feature, model: row.model, ok: row.ok, calls: row._count._all, costUsd: Number(row._sum.costUsd ?? 0), inputTokens: row._sum.inputTokens, outputTokens: row._sum.outputTokens, cacheReadTokens: row._sum.cacheReadTokens }));
@@ -455,6 +570,6 @@ function statementCsv(fx: typeof import("./ai-eval-fixtures")): string {
 }
 
 main().catch(async (error) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(error instanceof Error ? error.stack ?? error.message : error);
   process.exitCode = 1;
 });

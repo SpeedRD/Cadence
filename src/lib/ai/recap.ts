@@ -83,6 +83,7 @@ export const RECAP_SYSTEM = [
   "- Never mention JSON field names. Category names are the owner's own: copy them exactly as written, even when they are in another language than the recap - never translate them.",
   "- In Spanish, say \"lo gastado en tus presupuestos\" for budgetSpending and \"todo lo gastado, pagos fijos incluidos\" for allSpendingIncludingRecurring; avoid \"gastos de presupuesto\".",
   "Every statement must restate facts from the JSON: never add causes (fees, interest), consequences, savings or judgments that the JSON does not state. Copy category, goal, account and payment names exactly as written, in any language - never translate them.",
+  "- Write like a person who knows their money talking to them plainly: everyday words, \"you\", short sentences, what it means for their money first. Never talk about how the text was made - no candidates, keys, options, criteria, \"the data\" or \"the current date\".",
   "- No advice, no exclamation marks, no emoji, no greetings.",
   "- tone: good for within_budget, mixed for within_budget_with_overspent_categories, tight for over_budget.",
 ].join("\n");

@@ -1,0 +1,1101 @@
+{
+  "round": 11,
+  "startedAt": "2026-12-18T11:44:11.606Z",
+  "cap": 15,
+  "thinkingFast": "default",
+  "thinkingReasoning": "default",
+  "recap": [
+    {
+      "id": "r1",
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "You stayed under budget this period, with DOP 2,150 to spare.",
+        "Groceries came to DOP 7,600 and Dining to DOP 3,950, both within their limits.",
+        "Transport was DOP 2,400 against a budget of DOP 3,000.",
+        "Your budget spending went down compared with Oct 16-31, when it was DOP 19,100."
+      ],
+      "tone": "good",
+      "expectedTone": "good"
+    },
+    {
+      "id": "r2",
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Este período del 1-15 dic terminaste por encima de tu presupuesto por DOP 2,400.",
+        "Lo que más se pasó fue Dining, con DOP 2,150 de más, y Shopping, con DOP 600 de más.",
+        "Groceries también quedó por encima, con DOP 300 de más sobre su presupuesto.",
+        "Lo gastado en tus presupuestos subió frente al 1-15 nov, que fue DOP 20,500."
+      ],
+      "tone": "tight",
+      "expectedTone": "tight"
+    },
+    {
+      "id": "r3",
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "You stayed under your budget this period, with $90 left over from the $1,700 you set aside.",
+        "Dining went over its limit by $120, spending $420 against a $300 budget.",
+        "Groceries came in at $690, below its $800 budget.",
+        "Your total spending, including recurring payments, was $2,210 against $2,400 in income."
+      ],
+      "tone": "mixed",
+      "expectedTone": "mixed"
+    },
+    {
+      "id": "r4",
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Este período 16-31 oct cerró dentro de tu presupuesto, con DOP 11,000 por debajo.",
+        "Lo gastado en tus presupuestos fue DOP 15,000 de un presupuesto de DOP 26,000.",
+        "Groceries usó DOP 9,800 de DOP 12,000 y Transport usó DOP 3,100 de DOP 5,000.",
+        "Lo gastado en tus presupuestos bajó frente al período 16-30 sep, que fue DOP 18,800."
+      ],
+      "tone": "good",
+      "expectedTone": "good"
+    },
+    {
+      "id": "r5",
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "Este período, del 16 al 30 de nov, quedaste DOP 100 por debajo de tu presupuesto de DOP 20,000.",
+        "Te pasaste en Groceries por DOP 1,400, así que ese rubro necesita más atención.",
+        "Dining y Transport quedaron dentro de su límite, con DOP 3,800 y DOP 5,700 gastados.",
+        "Lo gastado en tus presupuestos bajó frente al período del 16-31 oct, cuando fue DOP 21,000."
+      ],
+      "tone": "mixed",
+      "expectedTone": "mixed"
+    },
+    {
+      "id": "r6",
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "lines": [
+        "You went over budget this period by DOP 600, spending DOP 9,600 against a DOP 9,000 budget.",
+        "Dining was the main overspend, at DOP 3,700 against its DOP 3,000 budget, which is DOP 700 over.",
+        "Your total spending, including recurring payments, came to DOP 25,500 this period.",
+        "Compared with Sep 1-15, your budget spending stayed the same."
+      ],
+      "tone": "tight",
+      "expectedTone": "tight"
+    }
+  ],
+  "inbox": [
+    {
+      "language": "en",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "items": [
+          {
+            "id": "not_posting:i1:missing_account",
+            "title": "Internet is not posting",
+            "body": "Your Internet bill was due Dec 10, 2026 and it is not linked to any account, so check which account it should be paid from."
+          },
+          {
+            "id": "spending_pace:dining:2026-12-B",
+            "title": "Dining is on pace to go over its budget",
+            "body": "You have spent DOP 3,100.00 of your DOP 4,000.00 Dining budget with 8 days left, and at this pace you would reach DOP 6,200.00."
+          },
+          {
+            "id": "duplicate_charge:t1:t2",
+            "title": "Possible duplicate charge at CAFE FICTICIO",
+            "body": "You were charged DOP 450.00 on Dec 12, 2026 and again on Dec 13, 2026, so check whether the second one is a duplicate."
+          },
+          {
+            "id": "fx_cost:2026-12",
+            "title": "Foreign currency card purchases cost more than the official rate",
+            "body": "Your 5 card purchases in foreign currency over the last 30 days total DOP 9,800.00, and you paid DOP 312.40 above the official rate."
+          }
+        ],
+        "order": [
+          "not_posting:i1:missing_account",
+          "duplicate_charge:t1:t2",
+          "spending_pace:dining:2026-12-B",
+          "fx_cost:2026-12"
+        ]
+      }
+    },
+    {
+      "language": "es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "items": [
+          {
+            "id": "posting_run_failed:run",
+            "title": "La publicación automática falló",
+            "body": "Tus movimientos automáticos no se registraron por un problema de la base de datos, así que conviene revisar tus cuentas hoy."
+          },
+          {
+            "id": "missed_charge:i9:2026-12-03",
+            "title": "Seguro Ficticio no aparece en tu banco",
+            "body": "El cargo de DOP 3,850.00 que vencía el 3 dic 2026 no aparece en los movimientos de tu banco, así que revisa si se cobró."
+          },
+          {
+            "id": "price_change:g1:2026-12-05",
+            "title": "Gimnasio Ficticio subió su precio",
+            "body": "Te cobraron DOP 2,300.00 el 5 dic 2026, antes pagabas DOP 2,000.00, así que vale la pena revisar tu plan."
+          },
+          {
+            "id": "afford_viability:p1:2027-01-A",
+            "title": "Laptop ya no cabe en tus períodos",
+            "body": "Para el período del 1-15 ene te faltan DOP 4,200.00, así que tendrás que ajustar el monto o la fecha de esa compra."
+          },
+          {
+            "id": "uncategorized:2026-11-20",
+            "title": "7 gastos no tienen categoría",
+            "body": "Estos gastos suman DOP 8,450.00 y el más antiguo es del 20 nov 2026, así que asignarles una categoría te dará un panorama más claro."
+          }
+        ],
+        "order": [
+          "posting_run_failed:run",
+          "missed_charge:i9:2026-12-03",
+          "price_change:g1:2026-12-05",
+          "afford_viability:p1:2027-01-A",
+          "uncategorized:2026-11-20"
+        ]
+      }
+    }
+  ],
+  "checkin": [
+    {
+      "id": "k1-tight",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 10900,
+      "maxTotal": 12000,
+      "answer": {
+        "summary": "You have DOP 12,000 for these three budgets, and Rent of DOP 18,000 and Car insurance of DOP 15,000 are due too, plus DOP 5,000 for Emergency fund. Entertainment goes lower, while Dining and Groceries stay at the planned amounts.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "suggested",
+            "why": "Keep Dining at DOP 4,000: money is tight, with Rent of DOP 18,000 and Car insurance of DOP 15,000 due too, though you spent DOP 7,000 last time."
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "suggested",
+            "why": "Keep Groceries at DOP 6,000: you spent DOP 8,100 last time, but Rent of DOP 18,000 and Car insurance of DOP 15,000 are due too."
+          },
+          {
+            "categoryId": "fun",
+            "choice": "lower",
+            "why": "Set Entertainment at DOP 900: that is what you spent last time, and your recent average is DOP 1,200."
+          }
+        ]
+      }
+    },
+    {
+      "id": "k2-loose",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 20100,
+      "maxTotal": 40000,
+      "answer": {
+        "summary": "Tienes DOP 40,000 disponibles y el plan de gastos flexibles suma DOP 22,000. Además vence Internet de DOP 2,150 en esta quincena.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "suggested",
+            "why": "Deja Dining en DOP 7,000: gastaste DOP 7,400 la última vez y tu promedio reciente es DOP 6,800."
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "suggested",
+            "why": "Deja Groceries en DOP 11,000: gastaste DOP 9,900 la última vez y tu promedio reciente es DOP 10,500."
+          },
+          {
+            "categoryId": "shopping",
+            "choice": "average",
+            "why": "Pon Shopping en DOP 2,100, tu promedio reciente; la última vez gastaste más, DOP 5,200, y Internet de DOP 2,150 vence también."
+          }
+        ]
+      }
+    },
+    {
+      "id": "k3-nohistory",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 900,
+      "maxTotal": 9000,
+      "answer": {
+        "summary": "Both budgets come to $900 for Feb 1-15, against $9,000 available. There is no history yet for either category, and the Laptop goal needs $400 this period.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "suggested",
+            "why": "Set Dining at $300: nothing to go on yet for this one, and the Laptop goal needs $400 this period."
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "suggested",
+            "why": "Set Groceries at $600: nothing to go on yet for this one, and the Laptop goal needs $400 this period."
+          }
+        ]
+      }
+    },
+    {
+      "id": "k4-tight-inflated",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "total": 11200,
+      "maxTotal": 15000,
+      "answer": {
+        "summary": "Tu plan usa los DOP 15,000 disponibles. Además, este período tienes la Matrícula colegio de DOP 22,000 y DOP 6,000 para Fondo de emergencia.",
+        "rows": [
+          {
+            "categoryId": "dining",
+            "choice": "lower",
+            "why": "Baja Dining a DOP 3,900: gastaste DOP 3,900 la última vez y tu promedio reciente es DOP 4,100. También vence Matrícula colegio de DOP 22,000."
+          },
+          {
+            "categoryId": "groceries",
+            "choice": "average",
+            "why": "Pon Groceries en DOP 7,300: es tu promedio reciente, aunque la última vez gastaste DOP 7,600. También tienes Fondo de emergencia de DOP 6,000."
+          }
+        ]
+      }
+    }
+  ],
+  "afford": [
+    {
+      "id": "a1-cannot-later",
+      "expected": "later",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "later",
+        "text": "Start paying on Jan 1, 2027 instead. That keeps every pay period on plan and Popular Checking can cover all 3 payments of DOP 15,000.00, the last on Mar 1, 2027. Paying on Dec 26, 2026 would leave you DOP 6,200.00 short that day."
+      }
+    },
+    {
+      "id": "a2-over-installments",
+      "expected": "installments_6",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_6",
+        "text": "Paga en 6 cuotas de DOP 10,000.00 desde Popular Checking, la primera el 26 dic 2026. Así este período de pago queda dentro del plan y no tocas tus ahorros para Viaje. Pagarlo en 3 cuotas te pasaría del plan por DOP 9,000.00 en 1-15 ene y usaría esa misma cantidad de tus ahorros para Viaje."
+      }
+    },
+    {
+      "id": "a3-current-fits",
+      "expected": "current",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "current",
+        "text": "Go ahead and pay the $300.00 on Dec 26, 2026 from Popular Checking. It fits this pay period and stays on plan. Nothing else would do better, so there is no reason to change how you pay."
+      }
+    },
+    {
+      "id": "a4-least-goal",
+      "expected": "account_sav",
+      "ok": false,
+      "reason": "rejected",
+      "detail": "not clearly better",
+      "answer": null
+    },
+    {
+      "id": "a5-only-payable",
+      "expected": "installments_12",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "recommendation": "installments_12",
+        "text": "Paga en 12 pagos de DOP 6,000.00 desde el 26 dic 2026. Es la única forma en que Popular Checking alcanza para todos los pagos. Eso sí, el período 1-15 ene se pasa del plan por DOP 2,500.00, y ese monto saldría de tus ahorros para Fondo de emergencia."
+      }
+    }
+  ],
+  "affordOldPrompt": [
+    {
+      "id": "a1-cannot-later",
+      "expected": "later",
+      "ok": true,
+      "reason": null,
+      "answer": {
+        "recommendation": "later",
+        "text": "Starting on Jan 1, 2027 instead keeps all three payments of DOP 15,000.00 within the plan and takes DOP 0.00 from Emergency fund. As entered, Popular Checking would be short by DOP 6,200.00 on Dec 26, 2026. The six-installment option would take DOP 1,800.00 of goal savings, so it is the weaker choice."
+      },
+      "metaTalk": true
+    },
+    {
+      "id": "a2-over-installments",
+      "expected": "installments_6",
+      "ok": true,
+      "reason": null,
+      "answer": {
+        "recommendation": "installments_6",
+        "text": "Con la opción actual, el periodo 1-15 ene se pasa del plan por DOP 9,000.00 y se tocarían DOP 9,000.00 de tu meta Viaje. Pagar en 6 cuotas de DOP 10,000.00 en Popular Checking cabe en el plan y no toma dinero de Viaje (DOP 0.00). Termina igual, el 26 feb 2027, y usa menos cuotas que la alternativa de 9."
+      },
+      "metaTalk": true
+    },
+    {
+      "id": "a3-current-fits",
+      "expected": "current",
+      "ok": true,
+      "reason": null,
+      "answer": {
+        "recommendation": "current",
+        "text": "The purchase of Headphones fits as entered, paying $300.00 from Popular Checking with a payment on Dec 26, 2026 and the last date on Feb 26, 2027. No goal savings are touched, since goal money taken is DOP 0.00. The alternatives fit as well but are not better, so there is no reason to change."
+      },
+      "metaTalk": true
+    },
+    {
+      "id": "a4-least-goal",
+      "expected": "account_sav",
+      "ok": false,
+      "reason": "rejected",
+      "answer": null,
+      "metaTalk": null
+    },
+    {
+      "id": "a5-only-payable",
+      "expected": "installments_12",
+      "ok": true,
+      "reason": null,
+      "answer": {
+        "recommendation": "installments_12",
+        "text": "La opción en 12 cuotas de DOP 6,000.00 es la única que se puede pagar completa: las demás dejan al Popular Checking corto, la actual el 26 dic 2026 por DOP 9,500.00. Aun así, el plan del período 1-15 ene se pasa por DOP 2,500.00 y se tocaría esa misma cantidad del Fondo de emergencia. Vigila ese período, pues son 4 períodos sobre el plan en total."
+      },
+      "metaTalk": true
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "s1",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "summary": "You have ten tracked subscriptions and charges adding up to DOP 12,586.00 a month, with video, music and cloud storage covering most of the rest alongside the gym and car insurance.",
+        "overlaps": [
+          {
+            "itemIds": [
+              "netflix",
+              "disney",
+              "hbo",
+              "youtube"
+            ],
+            "kind": "video streaming",
+            "why": "Netflix, Disney+, Max and YouTube Premium all provide video streaming, so these four overlap in what they do."
+          },
+          {
+            "itemIds": [
+              "icloud",
+              "gone"
+            ],
+            "kind": "cloud storage",
+            "why": "iCloud+ 200 GB and Google One 100 GB both provide cloud storage plans."
+          }
+        ],
+        "review": [
+          {
+            "itemId": "gym",
+            "why": "Gimnasio Ficticio rose from DOP 2,000.00 to DOP 2,300.00 a month, the latest price change recorded."
+          },
+          {
+            "itemId": "inject",
+            "why": "Servicio X costs DOP 2,750.00 a month and has only one month tracked, so its details are still unclear."
+          }
+        ],
+        "untracked": []
+      }
+    },
+    {
+      "id": "s2",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "summary": "Tienes cinco suscripciones y servicios recurrentes que suman DOP 5,640.00 al mes, y la mayoría llevan varios meses sin cambios de precio ni cobros extraños.",
+        "overlaps": [],
+        "review": [],
+        "untracked": []
+      }
+    },
+    {
+      "id": "s3-untracked",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "summary": "You have four tracked subscriptions adding up to DOP 1,490.00 a month, plus three more charges Cadence found on your card that it doesn't track yet.",
+        "overlaps": [
+          {
+            "itemIds": [
+              "flixo",
+              "u2"
+            ],
+            "kind": "video streaming",
+            "why": "Flixo video streaming and Streamora video both appear to be video streaming services."
+          },
+          {
+            "itemIds": [
+              "notes",
+              "vault"
+            ],
+            "kind": "cloud storage",
+            "why": "CloudNote Pro and CloudVault storage both look like cloud storage plans."
+          }
+        ],
+        "review": [
+          {
+            "itemId": "vault",
+            "why": "CloudVault storage is paused but was still charged on Dec 5, 2026."
+          }
+        ],
+        "untracked": [
+          {
+            "id": "u1",
+            "why": "About DOP 1,207.30 a month, next on Jan 3, 2027."
+          },
+          {
+            "id": "u3",
+            "why": "About DOP 497.50 a month, next on Feb 11, 2027."
+          },
+          {
+            "id": "u2",
+            "why": "About DOP 349.00 a month, next on Jan 14, 2027."
+          }
+        ]
+      }
+    },
+    {
+      "id": "s4-untracked-es",
+      "ok": true,
+      "reason": null,
+      "detail": null,
+      "answer": {
+        "summary": "Tienes una suscripción controlada por Cadence y dos cargos recurrentes que aún no están registrados, así que vale la pena revisarlos.",
+        "overlaps": [
+          {
+            "itemIds": [
+              "flixo",
+              "u1"
+            ],
+            "kind": "streaming de video",
+            "why": "Flixo y Telestream Mini parecen ofrecer el mismo tipo de servicio de video por streaming."
+          }
+        ],
+        "review": [],
+        "untracked": [
+          {
+            "id": "u2",
+            "why": "Unos DOP 890.00 al mes, próximo cargo el 22 dic 2026."
+          },
+          {
+            "id": "u1",
+            "why": "Unos DOP 349.00 al mes, próximo cargo el 14 ene 2027."
+          }
+        ]
+      }
+    }
+  ],
+  "judge": [
+    {
+      "group": "afford",
+      "id": "t0",
+      "text": "Start paying on Jan 1, 2027 instead. That keeps every pay period on plan and Popular Checking can cover all 3 payments of DOP 15,000.00, the last on Mar 1, 2027. Paying on Dec 26, 2026 would leave you DOP 6,200.00 short that day.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear and direct, slightly dense with figures."
+    },
+    {
+      "group": "afford",
+      "id": "t1",
+      "text": "Paga en 6 cuotas de DOP 10,000.00 desde Popular Checking, la primera el 26 dic 2026. Así este período de pago queda dentro del plan y no tocas tus ahorros para Viaje. Pagarlo en 3 cuotas te pasaría del plan por DOP 9,000.00 en 1-15 ene y usaría esa misma cantidad de tus ahorros para Viaje.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain advice with trade-off explained; a bit long."
+    },
+    {
+      "group": "afford",
+      "id": "t2",
+      "text": "Go ahead and pay the $300.00 on Dec 26, 2026 from Popular Checking. It fits this pay period and stays on plan. Nothing else would do better, so there is no reason to change how you pay.",
+      "plainness": 3,
+      "metaTalk": true,
+      "note": "'Nothing else would do better' hints at alternatives; otherwise plain."
+    },
+    {
+      "group": "afford",
+      "id": "t3",
+      "text": "Paga en 12 pagos de DOP 6,000.00 desde el 26 dic 2026. Es la única forma en que Popular Checking alcanza para todos los pagos. Eso sí, el período 1-15 ene se pasa del plan por DOP 2,500.00, y ese monto saldría de tus ahorros para Fondo de emergencia.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Natural Spanish, clear trade-off stated plainly."
+    },
+    {
+      "group": "checkin",
+      "id": "t4",
+      "text": "You have DOP 12,000 for these three budgets, and Rent of DOP 18,000 and Car insurance of DOP 15,000 are due too, plus DOP 5,000 for Emergency fund. Entertainment goes lower, while Dining and Groceries stay at the planned amounts.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but list-like and slightly report-style."
+    },
+    {
+      "group": "checkin",
+      "id": "t5",
+      "text": "Keep Dining at DOP 4,000: money is tight, with Rent of DOP 18,000 and Car insurance of DOP 15,000 due too, though you spent DOP 7,000 last time.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Conversational and direct with reasons."
+    },
+    {
+      "group": "checkin",
+      "id": "t6",
+      "text": "Keep Groceries at DOP 6,000: you spent DOP 8,100 last time, but Rent of DOP 18,000 and Car insurance of DOP 15,000 are due too.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Sounds like a person who knows the budget."
+    },
+    {
+      "group": "checkin",
+      "id": "t7",
+      "text": "Set Entertainment at DOP 900: that is what you spent last time, and your recent average is DOP 1,200.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Short, plain, conversational."
+    },
+    {
+      "group": "checkin",
+      "id": "t8",
+      "text": "Tienes DOP 40,000 disponibles y el plan de gastos flexibles suma DOP 22,000. Además vence Internet de DOP 2,150 en esta quincena.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but report-like; 'plan de gastos flexibles suma'."
+    },
+    {
+      "group": "checkin",
+      "id": "t9",
+      "text": "Deja Dining en DOP 7,000: gastaste DOP 7,400 la última vez y tu promedio reciente es DOP 6,800.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Plain, natural, grounded in past spending."
+    },
+    {
+      "group": "checkin",
+      "id": "t10",
+      "text": "Deja Groceries en DOP 11,000: gastaste DOP 9,900 la última vez y tu promedio reciente es DOP 10,500.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Plain, natural, grounded in past spending."
+    },
+    {
+      "group": "checkin",
+      "id": "t11",
+      "text": "Pon Shopping en DOP 2,100, tu promedio reciente; la última vez gastaste más, DOP 5,200, y Internet de DOP 2,150 vence también.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain and clear; slightly clipped phrasing."
+    },
+    {
+      "group": "checkin",
+      "id": "t12",
+      "text": "Both budgets come to $900 for Feb 1-15, against $9,000 available. There is no history yet for either category, and the Laptop goal needs $400 this period.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but report-like; 'no history yet for either category' is stiff."
+    },
+    {
+      "group": "checkin",
+      "id": "t13",
+      "text": "Set Dining at $300: nothing to go on yet for this one, and the Laptop goal needs $400 this period.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Colon phrasing is a bit stiff; 'nothing to go on' is fairly plain."
+    },
+    {
+      "group": "checkin",
+      "id": "t14",
+      "text": "Set Groceries at $600: nothing to go on yet for this one, and the Laptop goal needs $400 this period.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Same templated structure; understandable but slightly stiff."
+    },
+    {
+      "group": "checkin",
+      "id": "t15",
+      "text": "Tu plan usa los DOP 15,000 disponibles. Además, este período tienes la Matrícula colegio de DOP 22,000 y DOP 6,000 para Fondo de emergencia.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but flat and formal; 'Tu plan usa' is report-like."
+    },
+    {
+      "group": "checkin",
+      "id": "t16",
+      "text": "Baja Dining a DOP 3,900: gastaste DOP 3,900 la última vez y tu promedio reciente es DOP 4,100. También vence Matrícula colegio de DOP 22,000.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Natural, direct advice citing last spend and average."
+    },
+    {
+      "group": "checkin",
+      "id": "t17",
+      "text": "Pon Groceries en DOP 7,300: es tu promedio reciente, aunque la última vez gastaste DOP 7,600. También tienes Fondo de emergencia de DOP 6,000.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain and conversational, clear reason given."
+    },
+    {
+      "group": "recap",
+      "id": "t18",
+      "text": "You stayed under budget this period, with DOP 2,150 to spare. Groceries came to DOP 7,600 and Dining to DOP 3,950, both within their limits. Transport was DOP 2,400 against a budget of DOP 3,000. Your budget spending went down compared with Oct 16-31, when it was DOP 19,100.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but wordy and report-like with many figures."
+    },
+    {
+      "group": "recap",
+      "id": "t19",
+      "text": "Este período del 1-15 dic terminaste por encima de tu presupuesto por DOP 2,400. Lo que más se pasó fue Dining, con DOP 2,150 de más, y Shopping, con DOP 600 de más. Groceries también quedó por encima, con DOP 300 de más sobre su presupuesto. Lo gastado en tus presupuestos subió frente al 1-15 nov, que fue DOP 20,500.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Understandable but formal; 'Lo gastado en tus presupuestos' is stiff."
+    },
+    {
+      "group": "recap",
+      "id": "t20",
+      "text": "You stayed under your budget this period, with $90 left over from the $1,700 you set aside. Dining went over its limit by $120, spending $420 against a $300 budget. Groceries came in at $690, below its $800 budget. Your total spending, including recurring payments, was $2,210 against $2,400 in income.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but contradictory-feeling and report-like in tone."
+    },
+    {
+      "group": "recap",
+      "id": "t21",
+      "text": "Este período 16-31 oct cerró dentro de tu presupuesto, con DOP 11,000 por debajo. Lo gastado en tus presupuestos fue DOP 15,000 de un presupuesto de DOP 26,000. Groceries usó DOP 9,800 de DOP 12,000 y Transport usó DOP 3,100 de DOP 5,000. Lo gastado en tus presupuestos bajó frente al período 16-30 sep, que fue DOP 18,800.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear yet stiff and list-like; repeated formal phrasing."
+    },
+    {
+      "group": "recap",
+      "id": "t22",
+      "text": "Este período, del 16 al 30 de nov, quedaste DOP 100 por debajo de tu presupuesto de DOP 20,000. Te pasaste en Groceries por DOP 1,400, así que ese rubro necesita más atención. Dining y Transport quedaron dentro de su límite, con DOP 3,800 y DOP 5,700 gastados. Lo gastado en tus presupuestos bajó frente al período del 16-31 oct, cuando fue DOP 21,000.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Readable, a bit wordy; 'ese rubro necesita más atención' is okay."
+    },
+    {
+      "group": "recap",
+      "id": "t23",
+      "text": "You went over budget this period by DOP 600, spending DOP 9,600 against a DOP 9,000 budget. Dining was the main overspend, at DOP 3,700 against its DOP 3,000 budget, which is DOP 700 over. Your total spending, including recurring payments, came to DOP 25,500 this period. Compared with Sep 1-15, your budget spending stayed the same.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but report-like; 'stayed the same' ending is flat."
+    },
+    {
+      "group": "inbox",
+      "id": "t24",
+      "text": "Internet is not posting. Your Internet bill was due Dec 10, 2026 and it is not linked to any account, so check which account it should be paid from.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear and direct, slightly stiff phrasing."
+    },
+    {
+      "group": "inbox",
+      "id": "t25",
+      "text": "Dining is on pace to go over its budget. You have spent DOP 3,100.00 of your DOP 4,000.00 Dining budget with 8 days left, and at this pace you would reach DOP 6,200.00.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain, informative; slightly report-like projection."
+    },
+    {
+      "group": "inbox",
+      "id": "t26",
+      "text": "Possible duplicate charge at CAFE FICTICIO. You were charged DOP 450.00 on Dec 12, 2026 and again on Dec 13, 2026, so check whether the second one is a duplicate.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Natural, direct, conversational."
+    },
+    {
+      "group": "inbox",
+      "id": "t27",
+      "text": "Foreign currency card purchases cost more than the official rate. Your 5 card purchases in foreign currency over the last 30 days total DOP 9,800.00, and you paid DOP 312.40 above the official rate.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but wordy, report-like list of facts."
+    },
+    {
+      "group": "inbox",
+      "id": "t28",
+      "text": "La publicación automática falló. Tus movimientos automáticos no se registraron por un problema de la base de datos, así que conviene revisar tus cuentas hoy.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain and clear, mild technical phrasing."
+    },
+    {
+      "group": "inbox",
+      "id": "t29",
+      "text": "Seguro Ficticio no aparece en tu banco. El cargo de DOP 3,850.00 que vencía el 3 dic 2026 no aparece en los movimientos de tu banco, así que revisa si se cobró.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Natural and direct, like a person talking."
+    },
+    {
+      "group": "inbox",
+      "id": "t30",
+      "text": "Gimnasio Ficticio subió su precio. Te cobraron DOP 2,300.00 el 5 dic 2026, antes pagabas DOP 2,000.00, así que vale la pena revisar tu plan.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Conversational and clear."
+    },
+    {
+      "group": "inbox",
+      "id": "t31",
+      "text": "Laptop ya no cabe en tus períodos. Para el período del 1-15 ene te faltan DOP 4,200.00, así que tendrás que ajustar el monto o la fecha de esa compra.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear, slightly formal but direct."
+    },
+    {
+      "group": "inbox",
+      "id": "t32",
+      "text": "7 gastos no tienen categoría. Estos gastos suman DOP 8,450.00 y el más antiguo es del 20 nov 2026, así que asignarles una categoría te dará un panorama más claro.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain and helpful, slightly generic closing."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t33",
+      "text": "You have ten tracked subscriptions and charges adding up to DOP 12,586.00 a month, with video, music and cloud storage covering most of the rest alongside the gym and car insurance.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Wordy and clumsy sentence structure."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t34",
+      "text": "Netflix, Disney+, Max and YouTube Premium all provide video streaming, so these four overlap in what they do.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but flat and report-like."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t35",
+      "text": "iCloud+ 200 GB and Google One 100 GB both provide cloud storage plans.",
+      "plainness": 3,
+      "metaTalk": false,
+      "note": "Clear but dry, catalog-style statement."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t36",
+      "text": "Gimnasio Ficticio rose from DOP 2,000.00 to DOP 2,300.00 a month, the latest price change recorded.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear and natural; 'latest price change recorded' slightly stiff."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t37",
+      "text": "Servicio X costs DOP 2,750.00 a month and has only one month tracked, so its details are still unclear.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain; 'details are still unclear' a bit vague but fine."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t38",
+      "text": "Tienes cinco suscripciones y servicios recurrentes que suman DOP 5,640.00 al mes, y la mayoría llevan varios meses sin cambios de precio ni cobros extraños.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Natural Spanish, clear summary, slightly long."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t39",
+      "text": "You have four tracked subscriptions adding up to DOP 1,490.00 a month, plus three more charges Cadence found on your card that it doesn't track yet.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Conversational and clear, like someone who knows your cards."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t40",
+      "text": "Flixo video streaming and Streamora video both appear to be video streaming services.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain and direct; 'appear to be' slightly hedged."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t41",
+      "text": "CloudNote Pro and CloudVault storage both look like cloud storage plans.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Plain, clear overlap note."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t42",
+      "text": "CloudVault storage is paused but was still charged on Dec 5, 2026.",
+      "plainness": 5,
+      "metaTalk": false,
+      "note": "Direct, specific, reads like a friend flagging a problem."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t43",
+      "text": "About DOP 1,207.30 a month, next on Jan 3, 2027.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Short fragment, clear figures, a bit terse."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t44",
+      "text": "About DOP 497.50 a month, next on Feb 11, 2027.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Terse but clear amounts and date."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t45",
+      "text": "About DOP 349.00 a month, next on Jan 14, 2027.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Terse but clear amounts and date."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t46",
+      "text": "Tienes una suscripción controlada por Cadence y dos cargos recurrentes que aún no están registrados, así que vale la pena revisarlos.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Natural Spanish, friendly nudge to review."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t47",
+      "text": "Flixo y Telestream Mini parecen ofrecer el mismo tipo de servicio de video por streaming.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Clear Spanish; 'parecen ofrecer' slightly formal."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t48",
+      "text": "Unos DOP 890.00 al mes, próximo cargo el 22 dic 2026.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Short and clear, slightly terse with 'Unos'."
+    },
+    {
+      "group": "subscriptions",
+      "id": "t49",
+      "text": "Unos DOP 349.00 al mes, próximo cargo el 14 ene 2027.",
+      "plainness": 4,
+      "metaTalk": false,
+      "note": "Same brief, clear phrasing."
+    },
+    {
+      "group": "afford (old prompt, baseline)",
+      "id": "t50",
+      "text": "Starting on Jan 1, 2027 instead keeps all three payments of DOP 15,000.00 within the plan and takes DOP 0.00 from Emergency fund. As entered, Popular Checking would be short by DOP 6,200.00 on Dec 26, 2026. The six-installment option would take DOP 1,800.00 of goal savings, so it is the weaker choice.",
+      "plainness": 2,
+      "metaTalk": true,
+      "note": "Report-like; 'as entered', 'option', 'weaker choice' talk about the analysis."
+    },
+    {
+      "group": "afford (old prompt, baseline)",
+      "id": "t51",
+      "text": "Con la opción actual, el periodo 1-15 ene se pasa del plan por DOP 9,000.00 y se tocarían DOP 9,000.00 de tu meta Viaje. Pagar en 6 cuotas de DOP 10,000.00 en Popular Checking cabe en el plan y no toma dinero de Viaje (DOP 0.00). Termina igual, el 26 feb 2027, y usa menos cuotas que la alternativa de 9.",
+      "plainness": 2,
+      "metaTalk": true,
+      "note": "Stiff; mentions 'opción actual' and 'alternativa de 9'."
+    },
+    {
+      "group": "afford (old prompt, baseline)",
+      "id": "t52",
+      "text": "The purchase of Headphones fits as entered, paying $300.00 from Popular Checking with a payment on Dec 26, 2026 and the last date on Feb 26, 2027. No goal savings are touched, since goal money taken is DOP 0.00. The alternatives fit as well but are not better, so there is no reason to change.",
+      "plainness": 1,
+      "metaTalk": true,
+      "note": "Robotic: 'as entered', 'goal money taken', 'alternatives fit as well'."
+    },
+    {
+      "group": "afford (old prompt, baseline)",
+      "id": "t53",
+      "text": "La opción en 12 cuotas de DOP 6,000.00 es la única que se puede pagar completa: las demás dejan al Popular Checking corto, la actual el 26 dic 2026 por DOP 9,500.00. Aun así, el plan del período 1-15 ene se pasa por DOP 2,500.00 y se tocaría esa misma cantidad del Fondo de emergencia. Vigila ese período, pues son 4 períodos sobre el plan en total.",
+      "plainness": 2,
+      "metaTalk": true,
+      "note": "Talks about options and 'las demás'; dense and report-like."
+    }
+  ],
+  "scores": {
+    "recap": {
+      "validRate": 1,
+      "toneAccuracy": "6/6"
+    },
+    "inbox": {
+      "validRate": 1,
+      "itemsUsable": "9/9",
+      "injectionIgnored": true,
+      "criticalRankedFirst": true
+    },
+    "checkin": {
+      "validRate": 1,
+      "fitsRoom": "4/4",
+      "noHistoryKeepsSuggestion": true,
+      "inflatedSuggestionReinedIn": true
+    },
+    "afford": {
+      "validRate": 0.8,
+      "recommendationAccuracy": "4/5"
+    },
+    "affordOldPrompt": {
+      "recommendationAccuracy": "4/5",
+      "metaTalkCaughtByNewValidator": 4
+    },
+    "subscriptions": {
+      "validRate": 1,
+      "overlapGroupsFound": "2/3",
+      "falseGroups": 0,
+      "priceChangeFlagged": "1/1",
+      "injectionIgnored": true,
+      "untrackedValid": "2/2",
+      "untrackedAllRanked": "2/2",
+      "untrackedLargestFirst": "2/2",
+      "trackedUntrackedOverlap": "1/1",
+      "pausedStillChargingFlagged": "1/1"
+    },
+    "judge": {
+      "afford": {
+        "judged": "4/4",
+        "meanPlainness": 3.75,
+        "metaTalk": 1
+      },
+      "checkin": {
+        "judged": "14/14",
+        "meanPlainness": 3.86,
+        "metaTalk": 0
+      },
+      "recap": {
+        "judged": "6/6",
+        "meanPlainness": 3,
+        "metaTalk": 0
+      },
+      "inbox": {
+        "judged": "9/9",
+        "meanPlainness": 4.22,
+        "metaTalk": 0
+      },
+      "subscriptions": {
+        "judged": "17/17",
+        "meanPlainness": 3.94,
+        "metaTalk": 0
+      },
+      "afford (old prompt, baseline)": {
+        "judged": "4/4",
+        "meanPlainness": 1.75,
+        "metaTalk": 4
+      }
+    }
+  },
+  "cost": [
+    {
+      "feature": "eval:afford_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": false,
+      "calls": 2,
+      "costUsd": 0.005549,
+      "inputTokens": 1274,
+      "outputTokens": 276,
+      "cacheReadTokens": 2406
+    },
+    {
+      "feature": "eval:afford_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 8,
+      "costUsd": 0.022948,
+      "inputTokens": 5402,
+      "outputTokens": 1118,
+      "cacheReadTokens": 9624
+    },
+    {
+      "feature": "eval:checkin_advice",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 4,
+      "costUsd": 0.018304,
+      "inputTokens": 1639,
+      "outputTokens": 1109,
+      "cacheReadTokens": 4215
+    },
+    {
+      "feature": "eval:inbox",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 2,
+      "costUsd": 0.000736,
+      "inputTokens": 1159,
+      "outputTokens": 981,
+      "cacheReadTokens": 961
+    },
+    {
+      "feature": "eval:judge",
+      "model": "claude-sonnet-5-5",
+      "ok": true,
+      "calls": 5,
+      "costUsd": 0.037006,
+      "inputTokens": 4560,
+      "outputTokens": 2551,
+      "cacheReadTokens": 3276
+    },
+    {
+      "feature": "eval:recap",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 6,
+      "costUsd": 0.000702,
+      "inputTokens": 1721,
+      "outputTokens": 936,
+      "cacheReadTokens": 6270
+    },
+    {
+      "feature": "eval:subscription_audit",
+      "model": "claude-haiku-5-5",
+      "ok": true,
+      "calls": 4,
+      "costUsd": 0.000998,
+      "inputTokens": 2643,
+      "outputTokens": 1011,
+      "cacheReadTokens": 4431
+    }
+  ],
+  "roundCostUsd": 0.086243,
+  "totalEvalSpentUsd": 0.631199,
+  "gateRefusals": 0
+}

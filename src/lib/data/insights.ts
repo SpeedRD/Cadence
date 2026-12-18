@@ -36,6 +36,7 @@ import { getGoalRoadmapStatuses } from "@/lib/data/payday";
 import { findRecurringSuggestions } from "@/lib/data/recurring-suggestions";
 import { loadSpendingSignals } from "@/lib/data/spending-signals";
 import { subscriptionReviewState } from "@/lib/data/ai-subscriptions";
+import { readBudgetConfig } from "@/lib/llm/budget";
 
 /** Every dismissal on record, as the refs withoutDismissed() takes. */
 export async function listInsightDismissals(): Promise<InsightRef[]> {
@@ -56,9 +57,12 @@ export async function loadInsightContext(
   context: AffordContext,
   affordRechecks?: AffordTrackedItem[],
 ): Promise<InsightContext> {
+  // The subscription review's cache is keyed by the untracked subscriptions
+  // detection finds, so it reads this same detection run.
+  const suggestionsRun = findRecurringSuggestions(context);
   const [tracked, recurringSuggestions, goalRoadmaps, goalForecasts, spendingSignals, subscriptions] = await Promise.all([
     affordRechecks ?? recheckAffordItems(context),
-    findRecurringSuggestions(context),
+    suggestionsRun,
     getGoalRoadmapStatuses(context),
     forecastGoalFunding(context),
     // The Smart Inbox's spending signals (C4): a failure here leaves the
@@ -66,7 +70,7 @@ export async function loadInsightContext(
     loadSpendingSignals(context).catch(() => null),
     // The subscription review's findings (fix 5): the cached review only,
     // never a request; nothing while AI is off.
-    subscriptionReviewState(context.language).catch(() => null),
+    suggestionsRun.then((suggestions) => subscriptionReviewState(context.language, readBudgetConfig(), suggestions)).catch(() => null),
   ]);
   return {
     dictionary: getDictionary(context.language),

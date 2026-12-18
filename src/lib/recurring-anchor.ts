@@ -10,3 +10,16 @@ export function recurringItemAnchor(itemId: string): string {
 export function recurringItemHref(itemId: string): string {
   return `/recurring#${recurringItemAnchor(itemId)}`;
 }
+
+/**
+ * An untracked subscription's row in the subscription review's card, keyed
+ * like the suggestion itself (account + merchant key), so the Inbox item
+ * lands on it. The merchant key is reduced to letters, digits and dashes.
+ */
+export function untrackedSubscriptionAnchor(accountId: string, merchantKey: string): string {
+  return `untracked-${accountId}-${merchantKey.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
+export function untrackedSubscriptionHref(accountId: string, merchantKey: string): string {
+  return `/recurring#${untrackedSubscriptionAnchor(accountId, merchantKey)}`;
+}
