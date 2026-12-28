@@ -114,14 +114,25 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   Chromium/Playwright. iOS WebKit's form-control theme overrides author CSS
   in ways Chromium never shows: it forces date inputs to
   `box-sizing: content-box` unless their width is a fixed length. Against a
-  scratch-DB dev server on port 3100:
-  find an iPhone 17 Pro Max and an iPad Air 11" (which is above `sm` and must
-  keep the desktop presentation) with `xcrun simctl list devices available`;
-  if either is missing, create it with `xcrun simctl create "<name>"
-  com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max <runtime>` or
-  `...SimDeviceType.iPad-Air-11-inch-M4 <runtime>` (device types from
-  `xcrun simctl list devicetypes`, runtime from `xcrun simctl list runtimes`;
-  it prints the new udid). Boot each with `xcrun simctl boot <udid>`, then
+  scratch-DB dev server on port 3100, use only these shared devices:
+  - Large iPhone (default phone check): "Audit 18 Pro Max",
+    `331C2357-8801-4472-9BFE-409973DC9761`
+  - iPad (default tablet check; above `sm`, so it must keep the desktop
+    presentation): "iPad Pro 13-inch (M5)",
+    `91E34CD5-B4C9-4AC7-B909-6F98965ED2B3`
+  - Normal iPhone: "CAASD Sweep iPhone",
+    `96DC62F0-B09D-4402-8CEE-21D88C64B425`
+  - Small iPhone: "Audit SE3", `1C38F822-AC1A-4B2A-86C8-7BAC63785AE4`
+  - Android: emulator `pleamar-test`
+
+  Check they exist with `xcrun simctl list devices available`. If one is
+  missing, stop and tell the owner: never create, erase or delete a device,
+  never download a runtime, and never uninstall another project's app. One
+  session at a time, under the heavy-job lock (`/tmp/claude-heavy-job.lock`).
+  If a layout check needs the 11-inch iPad size, use a browser viewport of
+  that size and say so in the report.
+
+  Boot each with `xcrun simctl boot <udid>`, then
   `xcrun simctl bootstatus <udid> -b`. Drive Safari through `safaridriver -p 4444`
   with WebDriver capabilities `{"browserName":"Safari","platformName":"iOS",
   "safari:useSimulator":true,"safari:deviceUDID":"<udid>"}`. Add the minted
