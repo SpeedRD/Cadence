@@ -24,17 +24,16 @@ export const ICON_COLORS = {
   primary: "#6ad4d6",
   /** Icon only: the days left, a grey between the two above. */
   daysLeft: "#7a828d",
-  /**
-   * Icon only: one teal, between the light and dark themes' primaries, that
-   * reads on a white tile (3.7:1) and on a near-black one (5:1).
-   */
-  adaptive: "#17929a",
+  /** Icon only: the iPhone tile, a deeper step of the same teal. */
+  tealGround: "#0f7a82",
+  /** Icon only: the days left on that tile, white at about 60%. */
+  tealDaysLeft: "#9fcacd",
 } as const;
 
 /**
- * @param variant  "tile" is the full-colour logo on the opaque dark ground.
- *                 "adaptive" is one teal on a transparent ground, for iOS to
- *                 put its own tile behind (see apple-icon.tsx).
+ * @param variant  "tile" is the full-colour logo on the dark ground; "teal" is
+ *                 the white logo on a teal ground, for iOS (see apple-icon.tsx).
+ *                 Both grounds are opaque and one flat colour.
  *
  * The mark stays inside the centre 60%, which is within the 80% circle a
  * maskable (Android adaptive) icon guarantees to show.
@@ -44,12 +43,22 @@ export function AppIconMark({
   variant = "tile",
 }: {
   size: number;
-  variant?: "tile" | "adaptive";
+  variant?: "tile" | "teal";
 }) {
-  const adaptive = variant === "adaptive";
-  const colors = adaptive
-    ? { half: ICON_COLORS.adaptive, today: ICON_COLORS.adaptive, left: ICON_COLORS.adaptive }
-    : { half: ICON_COLORS.foreground, today: ICON_COLORS.primary, left: ICON_COLORS.daysLeft };
+  const colors =
+    variant === "teal"
+      ? {
+          ground: ICON_COLORS.tealGround,
+          half: "#ffffff",
+          today: "#ffffff",
+          left: ICON_COLORS.tealDaysLeft,
+        }
+      : {
+          ground: ICON_COLORS.background,
+          half: ICON_COLORS.foreground,
+          today: ICON_COLORS.primary,
+          left: ICON_COLORS.daysLeft,
+        };
 
   return (
     <div
@@ -57,7 +66,7 @@ export function AppIconMark({
         width: "100%",
         height: "100%",
         display: "flex",
-        ...(adaptive ? {} : { background: ICON_COLORS.background }),
+        background: colors.ground,
       }}
     >
       <svg width={size} height={size} viewBox={MARK_VIEWBOX}>
@@ -71,7 +80,6 @@ export function AppIconMark({
             height={bar.height}
             rx={MARK_BAR_WIDTH / 2}
             fill={colors[bar.part]}
-            fillOpacity={adaptive && bar.part === "left" ? 0.55 : 1}
           />
         ))}
       </svg>
