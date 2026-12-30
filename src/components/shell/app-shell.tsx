@@ -8,6 +8,7 @@ import { LogoutButton } from "@/components/shell/logout-button";
 import { MobileTabBar } from "@/components/shell/mobile-tab-bar";
 import { PlanSegments } from "@/components/shell/plan-segments";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
+import { CadenceMark } from "@/components/cadence-mark";
 import { PeriodRail } from "@/components/period-rail";
 import { formatDateTimeInAppZone } from "@/lib/date";
 import { formatPeriodShort } from "@/lib/date-format";
@@ -47,8 +48,8 @@ export function AppShell({
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar py-5 md:flex">
-        <Link href="/" className="mb-7 block px-5.5">
-          <PeriodRail totalDays={10} elapsed={5} compact className="mb-2.5 w-16" />
+        <Link href="/" className="mb-7 flex items-center gap-2.5 px-5.5">
+          <CadenceMark className="size-6 shrink-0" />
           <span className="text-lg font-semibold tracking-tight">Cadence</span>
         </Link>
         <NavLinks locale={context.language} badges={navBadges} />
@@ -70,7 +71,7 @@ export function AppShell({
         <header className="app-chrome sticky top-0 z-30 border-b border-border/70 bg-background/85 supports-backdrop-filter:backdrop-blur">
           <div className="flex h-14 items-center gap-4 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
-              {/* Below sm the compact rail at the sidebar mark's 64px, in the
+              {/* Below sm the compact rail at 64px, in the
                   room language and theme leave; from sm its wider 96px. */}
               <div className="w-16 sm:w-24">
                 <PeriodRail

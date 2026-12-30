@@ -4,7 +4,7 @@ import { AppIconMark } from "@/components/app-icon-mark";
 
 /**
  * The manifest's icons (manifest.ts lists both), generated from the
- * PeriodRail mark at the two sizes installers want: 192 for the home screen
+ * Cadence logo at the two sizes installers want: 192 for the home screen
  * and 512 for the splash screen. Also linked as the page's `icon`, beside
  * favicon.ico. Nothing here reads a request, so both are built once and
  * cached.
